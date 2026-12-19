@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:module:Magento_Store:etc/config.xsd">
+    <default>
+        <greenlight>
+            <report>
+                <withdraw_slower>1</withdraw_slower>
+                <withdraw_score_drop>5</withdraw_score_drop>
+                <withdraw_cls_rise>0.05</withdraw_cls_rise>
+            </report>
+        </greenlight>
+    </default>
+</config>

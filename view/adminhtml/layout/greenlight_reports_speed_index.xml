@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<page xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:noNamespaceSchemaLocation="urn:magento:framework:View/Layout/etc/page_configuration.xsd">
+    <head>
+        <css src="DuoLabs_LeggerioReports::css/report.css"/>
+    </head>
+    <body>
+        <referenceContainer name="content">
+            <block class="DuoLabs\LeggerioReports\Block\Adminhtml\Speed"
+                   name="greenlight.reports.speed"
+                   template="DuoLabs_LeggerioReports::speed.phtml">
+                <block class="DuoLabs\LeggerioReports\Block\Adminhtml\Experiment"
+                       name="greenlight.reports.speed.experiment"
+                       as="experiment"
+                       template="DuoLabs_LeggerioReports::experiment.phtml"/>
+            </block>
+        </referenceContainer>
+    </body>
+</page>

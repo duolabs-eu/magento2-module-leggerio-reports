@@ -1,0 +1,69 @@
+{
+    "greenlight_report_measurement": {
+        "column": {
+            "measurement_id": true,
+            "uid": true,
+            "url": true,
+            "url_hash": true,
+            "store_id": true,
+            "page_type": true,
+            "device": true,
+            "variant": true,
+            "score": true,
+            "lcp_ms": true,
+            "tbt_ms": true,
+            "cls": true,
+            "bytes": true,
+            "requests": true,
+            "measured_at": true,
+            "source": true,
+            "round_at": true
+        },
+        "index": {
+            "GREENLIGHT_REPORT_MEASUREMENT_DEVICE_MEASURED_AT": true
+        },
+        "constraint": {
+            "PRIMARY": true,
+            "GREENLIGHT_REPORT_MEASUREMENT_UID": true
+        }
+    },
+    "greenlight_report_rum": {
+        "column": {
+            "row_id": true,
+            "day": true,
+            "page_type": true,
+            "device": true,
+            "variant": true,
+            "exp_group": true,
+            "sessions": true,
+            "views": true,
+            "histograms": true,
+            "edges": true
+        },
+        "constraint": {
+            "PRIMARY": true,
+            "GREENLIGHT_REPORT_RUM_DAY_PAGE_TYPE_DEVICE_VARIANT_EXP_GROUP": true
+        }
+    },
+    "greenlight_report_benchmark": {
+        "column": {
+            "benchmark_id": true,
+            "origin": true,
+            "is_own": true,
+            "device": true,
+            "lcp_ms": true,
+            "inp_ms": true,
+            "cls": true,
+            "period": true,
+            "collected_at": true,
+            "status": true,
+            "error": true,
+            "retry_at": true,
+            "position": true
+        },
+        "constraint": {
+            "PRIMARY": true,
+            "GREENLIGHT_REPORT_BENCHMARK_ORIGIN_DEVICE": true
+        }
+    }
+}

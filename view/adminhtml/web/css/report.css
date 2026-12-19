@@ -1,0 +1,310 @@
+/* DuoLabs_LeggerioReports: Duo Labs > Page Speed.
+   0.7.5: soft palette from the Leggerio brand (designer's spec 11.12): a light sage canvas with white cards, muted
+   Lighthouse band colours for text, pastel fills only in bars and the threshold line. The "before" (warm grey-beige)
+   and "after" (soft green) series colour only lines, dots, bars and the legend; every pair also carries a text label
+   or a position, so the two are never told apart by colour alone. Contrast (WCAG 2.1) is in the spec. */
+.gl-report {
+    --gl-canvas: #f6f8f5; --gl-card: #fff; --gl-line: #e3e8e1; --gl-line-strong: #86917f;
+    --gl-ink: #10160f; --gl-text: #2a3228; --gl-muted: #5c665a;
+    --gl-track: #eef1ec; --gl-grid: #e8ece6; --gl-own: #f1f6ef; --gl-focus: #0a6b36;
+    --gl-good: #2b7349; --gl-good-tint: #eaf4ee; --gl-good-fill: #5aae7c;
+    --gl-ni:   #8a5a14; --gl-ni-tint:   #fbf2e1; --gl-ni-fill:   #e0a84f;
+    --gl-poor: #a63d36; --gl-poor-tint: #fcedeb; --gl-poor-fill: #dc7c73;
+    --gl-before: #a08a6a; --gl-after: #3f9a62;
+    --gl-sel-bg: #e7f1e8; --gl-sel-text: #1f5233;
+    display: flex; flex-direction: column; gap: 22px; padding: 22px; border-radius: 10px;
+    background: var(--gl-canvas); color: var(--gl-text); }
+.gl-report a:focus-visible, .gl-report select:focus-visible, .gl-report button:focus-visible {
+    outline: 2px solid var(--gl-focus); outline-offset: 2px; }
+.gl-report .admin__control-select { border-color: var(--gl-line-strong); }
+
+.gl-report__filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px; }
+.gl-report__field { display: flex; flex-direction: column; gap: 4px; }
+.gl-report__field label, .gl-report__devices legend { font-size: 12px; font-weight: 600; color: var(--gl-muted); }
+.gl-report__devices { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; }
+.gl-report__devices legend { float: left; width: 100%; margin: 0 0 4px; padding: 0; border: 0; line-height: 1.4; }
+.gl-report__devices input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+/* Segments: the selected one has a light green fill, a tick and a bar underneath (not told by colour alone). */
+.gl-report__devices label { border: 1px solid var(--gl-line-strong); border-right: 0; padding: 0 14px; line-height: 32px;
+    font-weight: 600; cursor: pointer; background: var(--gl-card); color: var(--gl-text); }
+.gl-report__devices label:first-of-type { border-radius: 6px 0 0 6px; }
+.gl-report__devices label:last-of-type { border-right: 1px solid var(--gl-line-strong); border-radius: 0 6px 6px 0; }
+.gl-report__devices label + input + label { border-left-color: var(--gl-line); }
+.gl-report__devices input:checked + label { background: var(--gl-sel-bg); color: var(--gl-sel-text);
+    box-shadow: inset 0 -2px 0 var(--gl-good); }
+.gl-report__devices input:checked + label::before { content: "\2713\00a0"; }
+.gl-report__devices input:focus-visible + label { position: relative; outline: 2px solid var(--gl-focus); outline-offset: 2px; }
+
+.gl-report__empty, .gl-report__panel, .gl-report__tile { background: var(--gl-card); border: 1px solid var(--gl-line); border-radius: 8px; }
+.gl-report__empty { padding: 28px; }
+.gl-report__empty h2 { margin: 0 0 10px; font-size: 20px; color: var(--gl-ink); }
+
+.gl-report__tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; }
+.gl-report__tile { padding: 16px 18px; display: flex; flex-direction: column; gap: 6px; }
+.gl-report__tile-label { font-size: 13px; font-weight: 600; color: var(--gl-muted); }
+.gl-report__tile-value { font-size: 27px; font-weight: 700; display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-variant-numeric: tabular-nums; }
+.gl-report__tile-note { font-size: 13px; }
+.gl-report__arrow { color: #8f9a8c; font-size: 18px; font-weight: 400; }
+.gl-report__unit { font-size: 13px; font-weight: 500; color: var(--gl-muted); }
+.gl-report__basis, .gl-report__muted { color: var(--gl-muted); font-size: 13px; }
+.gl-report__basis { margin: -10px 0 0; }
+
+.gl-report__row { display: flex; flex-wrap: wrap; gap: 22px; align-items: stretch; }
+.gl-report__panel { flex: 2 1 320px; min-width: 0; padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; }
+.gl-report__panel--wide { flex: 3 1 480px; }
+.gl-report__panel h2 { margin: 0; font-size: 17px; font-weight: 600; color: var(--gl-ink); }
+.gl-report__panel-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+
+.gl-report__chart { width: 100%; height: auto; display: block; }
+.gl-report__grid { stroke: var(--gl-grid); stroke-width: 1; }
+.gl-report__good { stroke: var(--gl-good-fill); stroke-width: 1; stroke-dasharray: 4 4; }
+.gl-report__tick { font-size: 12px; fill: var(--gl-muted); }
+.gl-report__good-label { font-size: 12px; fill: var(--gl-good); }
+.gl-report__line { fill: none; stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+.gl-report__line--before { stroke: var(--gl-before); }
+.gl-report__line--after { stroke: var(--gl-after); }
+.gl-report__dot { stroke: var(--gl-card); stroke-width: 2; }
+.gl-report__dot--before { fill: var(--gl-before); }
+.gl-report__dot--after { fill: var(--gl-after); }
+.gl-report__legend { margin: 0; display: flex; flex-wrap: wrap; gap: 18px; font-size: 13px; color: var(--gl-muted); }
+.gl-report__legend span { display: inline-flex; align-items: center; gap: 8px; }
+.gl-report__key { width: 18px; height: 3px; display: inline-block; border-radius: 2px; }
+.gl-report__key--before { background: var(--gl-before); }
+.gl-report__key--after { background: var(--gl-after); }
+
+.gl-report__type { display: flex; flex-direction: column; gap: 6px; }
+.gl-report__type-name { font-size: 14px; font-weight: 600; color: var(--gl-text); }
+.gl-report__bar { display: flex; align-items: center; gap: 10px; }
+.gl-report__bar-label { width: 48px; font-size: 12px; color: var(--gl-muted); }
+.gl-report__track { flex: 1; height: 8px; border-radius: 4px; background: var(--gl-track); overflow: hidden; }
+.gl-report__fill { display: block; height: 8px; border-radius: 4px; }
+.gl-report__fill--before { background: var(--gl-before); fill: var(--gl-before); }
+.gl-report__fill--after { background: var(--gl-after); fill: var(--gl-after); }
+.gl-report__bar-value { width: 30px; text-align: right; font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums; }
+
+.gl-report__scroll { overflow-x: auto; }
+.gl-report__table { min-width: 860px; }
+.gl-report__url { max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gl-report__num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.gl-report__num--strong { font-weight: 700; }
+/* 0.7.3: difference of the copy under each "original → copy" value; the word better / worse carries it, not the colour. */
+/* No chip in the table (rows would get too busy): coloured text only. */
+.gl-report__diff { display: block; margin-top: 2px; font-size: 12px; font-weight: 600; }
+.gl-report__diff--better { color: var(--gl-good); }
+.gl-report__diff--worse { color: var(--gl-poor); }
+.gl-report__diff--same { color: var(--gl-muted); }
+
+/* 0.7.5: Magento's data-grid inside the report: only the header colour and the lines change (white header with a
+   muted label and a strong bottom line, light row lines, no dashed columns or zebra). Tables inside an admin message
+   (withdrawn copies) keep the admin look. */
+.gl-report .data-grid:not(.message .data-grid) th { background: var(--gl-card); color: var(--gl-muted); font-size: 12px;
+    border: 0; border-bottom: 1px solid var(--gl-line-strong); }
+.gl-report .data-grid:not(.message .data-grid) tbody td,
+.gl-report .data-grid:not(.message .data-grid) tbody tr:nth-child(even) td { background: transparent; border: 0;
+    border-bottom: 1px solid var(--gl-line); }
+.gl-report .data-grid:not(.message .data-grid) tbody tr:hover td { background: #fafbf9; }
+
+/* 0.2.0: real visitors, experiment, competitors. Good / needs improvement / poor always come with the value or a
+   text share next to them. */
+.gl-report__section-title { margin: 6px 0 -8px; font-size: 20px; font-weight: 600; color: var(--gl-ink); }
+.gl-report__subtitle { margin: 16px 0 6px; font-size: 16px; font-weight: 600; color: var(--gl-ink); }
+.gl-report__table--types { min-width: 520px; }
+.gl-report__notice { margin: 0; padding: 10px 14px; border-left: 4px solid #c3d1b8; border-radius: 6px;
+    background: var(--gl-canvas); font-size: 14px; }
+.gl-report > .gl-report__notice { background: var(--gl-card); }
+.gl-report__notice--copy_better { border-left-color: var(--gl-good); background: var(--gl-good-tint); }
+.gl-report__notice--copy_worse { border-left-color: var(--gl-poor); background: var(--gl-poor-tint); }
+.gl-report__table--field, .gl-report__table--experiment, .gl-report__table--benchmark { min-width: 640px; }
+.gl-report__table--field td { vertical-align: top; }
+.gl-report__withdrawn .gl-report__table--compact { min-width: 0; width: 100%; margin: 8px 0 4px; font-size: 13px; }
+.gl-report__withdrawn .gl-report__table--compact td, .gl-report__withdrawn .gl-report__table--compact th { padding: 4px 8px; }
+.gl-report__other-domains, .gl-report__withdrawn, .gl-report__round { margin: 0 0 12px; }
+.gl-report__p75 { display: block; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.gl-report__p75--good { color: var(--gl-good); }
+.gl-report__p75--ni { color: var(--gl-ni); }
+.gl-report__p75--poor { color: var(--gl-poor); }
+/* Pastel fills are below 3:1, so the segments are 2 px apart and the shares are always written next to them. */
+.gl-report__shares { display: block; width: 160px; height: 8px; margin: 6px 0 4px; }
+/* 0.7.9: the shares are an SVG (widths as attributes, no inline style); white strokes keep the segments apart. */
+.gl-report__shares-bar { display: block; width: 100%; height: 8px; }
+.gl-report__shares-bar rect { stroke: var(--gl-card); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.gl-report__share--good { background: var(--gl-good-fill); fill: var(--gl-good-fill); }
+.gl-report__share--ni { background: var(--gl-ni-fill); fill: var(--gl-ni-fill); }
+.gl-report__share--poor { background: var(--gl-poor-fill); fill: var(--gl-poor-fill); }
+.gl-report__own td, .gl-report .data-grid tbody tr.gl-report__own td { background: var(--gl-own); font-weight: 600; }
+
+/* 0.7.4: every lab value is coloured by its own Lighthouse band (score 0–49 poor, 50–89 needs improvement, 90–100
+   good; LCP, TBT, CLS by their thresholds; weight and requests have none), never by "before" or "after". The
+   change is a separate line: an arrow for where the value went (up / down) and the word better / worse, coloured
+   by that word, so "97 → 96" reads green → green with a red "▼ −1 worse". */
+.gl-report__rate--good { color: var(--gl-good); }
+.gl-report__rate--ni { color: var(--gl-ni); }
+.gl-report__rate--poor { color: var(--gl-poor); }
+.gl-report__rate--none { color: inherit; }
+.gl-report__tile .gl-report__rate--none { color: var(--gl-ink); }
+.gl-report__tile .gl-report__before { font-size: 19px; font-weight: 600; }
+/* 0.7.5: the change on a tile is a chip: light fill of its word (better / worse / no change), arrow and text. */
+.gl-report__change { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px 2px 6px;
+    border-radius: 999px; font-size: 12.5px; font-weight: 600; }
+.gl-report__change--better { color: var(--gl-good); background: var(--gl-good-tint); }
+.gl-report__change--worse { color: var(--gl-poor); background: var(--gl-poor-tint); }
+.gl-report__change--same { color: var(--gl-muted); background: var(--gl-track); }
+.gl-report__trend { flex: none; fill: currentColor; vertical-align: -1px; }
+.gl-report__diff .gl-report__trend { margin-right: 3px; }
+.gl-report__trend--down { transform: rotate(180deg); }
+
+/* 0.7.4: Pages table: numbers right-aligned under right-aligned headers, both lines of a cell start at the top. */
+.gl-report__table th.gl-report__num, .gl-report__table--pages td.gl-report__num { text-align: right; }
+.gl-report__table--pages td { vertical-align: top; }
+.gl-report .gl-report__table--pages th, .gl-report .gl-report__table--pages td { padding-left: 8px; padding-right: 8px; }
+
+/* 0.7.4: filters. The period sits at the right end; with JavaScript a change applies the filters and the "Show"
+   button is only visually hidden (focusable, so keyboard users still have it). */
+.gl-report__field--period { margin-left: auto; }
+.gl-report__filters--auto .gl-report__apply:not(:focus) { position: absolute; width: 1px; height: 1px; padding: 0;
+    margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.gl-report__filters--busy { opacity: .6; pointer-events: none; }
+
+/* 0.7.6: measurement rounds and the 28-day field data by device, in the 0.7.5 tokens only. */
+.gl-report__sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+    clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.gl-report__table--rounds .gl-report__diff { display: block; }
+/* The round on show: light green fill and a bar at the start (not told by colour alone: "Shown" in the last cell). */
+.gl-report__table--rounds .gl-report__row--current td { background: var(--gl-sel-bg); }
+.gl-report__table--rounds .gl-report__row--current td:first-child { box-shadow: inset 3px 0 0 var(--gl-good); font-weight: 600; }
+.gl-report__verdict { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; }
+.gl-report__verdict--good { color: var(--gl-good); background: var(--gl-good-tint); }
+.gl-report__verdict--poor { color: var(--gl-poor); background: var(--gl-poor-tint); }
+
+/* 0.7.9: top of the page after the designer's mockup, in the admin's own controls and the 0.7.5 tokens: toolbar,
+   summary card (score gauge, main content load time, pages tested by score change), test history, page results with a
+   score change filter, queue and schedule line. Bars and the gauge are SVG attributes (CSP: no inline style). */
+.gl-report { gap: 18px; }
+.gl-report__icon { width: 17px; height: 17px; flex: none; vertical-align: middle; }
+.gl-report__toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.gl-report__toolbar .gl-report__filters { align-items: center; gap: 10px; }
+.gl-report__toolbar .gl-report__field--period { margin-left: 0; }
+.gl-report__toolbar .admin__control-select { height: 34px; }
+.gl-report__devices label { display: inline-flex; align-items: center; gap: 6px; line-height: 32px; }
+.gl-report__devices input:checked + label::before { content: none; }
+.gl-report__devices input:checked + label { box-shadow: inset 0 0 0 1px var(--gl-good); }
+.gl-report__actions { display: flex; align-items: center; gap: 14px; }
+.gl-report__history-link, .gl-report__text-action { display: inline-flex; align-items: center; gap: 6px; font-weight: 600;
+    color: var(--gl-text); text-decoration: none; padding: 6px 8px; border-radius: 6px; }
+.gl-report__history-link:hover, .gl-report__history-link:focus { background: var(--gl-track); color: var(--gl-ink); text-decoration: none; }
+.gl-report__measure { display: flex; align-items: center; gap: 10px; margin: 0; }
+.gl-report__measure-pages { color: var(--gl-muted); font-size: 13px; }
+.gl-report__measure .action-primary { display: inline-flex; align-items: center; gap: 7px; }
+
+.gl-report__card { background: var(--gl-card); border: 1px solid var(--gl-line); border-radius: 10px; }
+.gl-report__round-shown { margin: 0; padding: 10px 24px; border-bottom: 1px solid var(--gl-line); background: var(--gl-sel-bg);
+    font-size: 13px; }
+.gl-report__stats { display: grid; grid-template-columns: 1fr 1fr 1.2fr; padding: 22px 0; }
+.gl-report__stat { padding: 0 24px; display: flex; flex-direction: column; justify-content: center; min-width: 0; }
+.gl-report__stat + .gl-report__stat { border-left: 1px solid var(--gl-line); }
+.gl-report__stat-head { margin: 0; font-size: 15px; font-weight: 600; color: var(--gl-ink); }
+.gl-report__stat-body { display: flex; align-items: center; gap: 18px; min-height: 76px; margin-top: 12px; }
+.gl-report__stat-body--bar { flex-direction: column; align-items: stretch; justify-content: center; gap: 12px; }
+.gl-report__gauge { position: relative; width: 76px; height: 76px; display: grid; place-items: center; flex: none; }
+.gl-report__gauge svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.gl-report__gauge circle { fill: none; stroke-width: 7; }
+.gl-report__gauge-track { stroke: var(--gl-track); }
+.gl-report__gauge-arc { stroke-linecap: round; stroke: var(--gl-line-strong); }
+.gl-report__gauge--good .gl-report__gauge-arc { stroke: var(--gl-good-fill); }
+.gl-report__gauge--ni .gl-report__gauge-arc { stroke: var(--gl-ni-fill); }
+.gl-report__gauge--poor .gl-report__gauge-arc { stroke: var(--gl-poor-fill); }
+.gl-report__gauge strong { position: relative; font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.gl-report__speed { font-size: 32px; font-weight: 700; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.gl-report__speed .gl-report__unit { font-size: 18px; font-weight: 400; }
+.gl-report__compare { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; font-size: 13px; }
+.gl-report__compare .gl-report__muted .gl-report__before { font-weight: 600; }
+.gl-report__groups { display: block; width: 100%; height: 10px; border-radius: 4px; background: var(--gl-track); }
+.gl-report__group-fill--higher { fill: var(--gl-good-fill); }
+.gl-report__group-fill--same { fill: #c6cdc3; }
+.gl-report__group-fill--lower { fill: var(--gl-poor-fill); }
+.gl-report__group-legend { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; }
+.gl-report__group { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--gl-muted);
+    text-decoration: none; white-space: nowrap; }
+.gl-report__group strong { color: var(--gl-ink); }
+.gl-report__group::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--gl-dot); }
+.gl-report__group--higher { --gl-dot: var(--gl-good-fill); }
+.gl-report__group--same { --gl-dot: #c6cdc3; }
+.gl-report__group--lower { --gl-dot: var(--gl-poor-fill); }
+.gl-report__group:hover, .gl-report__group[aria-current="true"] { color: var(--gl-ink); text-decoration: underline;
+    text-underline-offset: 4px; }
+.gl-report__alert { display: flex; align-items: center; gap: 10px; padding: 12px 24px; border-top: 1px solid var(--gl-line);
+    border-radius: 0 0 10px 10px; background: var(--gl-good-tint); color: var(--gl-sel-text); font-size: 13px; }
+.gl-report__alert > .gl-report__icon { width: 20px; height: 20px; color: var(--gl-good); }
+.gl-report__alert .gl-report__text-action { margin-left: auto; color: var(--gl-good); padding: 2px 4px; }
+
+.gl-report__history > summary, .gl-report__metrics > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    padding: 14px 24px; cursor: pointer; font-size: 15px; font-weight: 600; color: var(--gl-ink); list-style: none; }
+.gl-report__history > summary::-webkit-details-marker, .gl-report__metrics > summary::-webkit-details-marker { display: none; }
+.gl-report__history > summary::after, .gl-report__metrics > summary::after { content: "\25BE"; margin-left: auto;
+    color: var(--gl-muted); }
+.gl-report__history[open] > summary::after, .gl-report__metrics[open] > summary::after { content: "\25B4"; }
+.gl-report__history > summary .gl-report__muted, .gl-report__metrics > summary .gl-report__muted { font-weight: 400; }
+.gl-report__history[open] > summary, .gl-report__metrics[open] > summary { border-bottom: 1px solid var(--gl-line); }
+.gl-report__history > p, .gl-report__metrics > p, .gl-report__metrics > h3, .gl-report__metrics > .gl-report__scroll {
+    margin-left: 24px; margin-right: 24px; }
+.gl-report__history > p, .gl-report__metrics > p { margin-top: 10px; margin-bottom: 14px; }
+.gl-report__rounds-list { list-style: none; margin: 0; padding: 0; }
+.gl-report__rounds-list a { display: grid; grid-template-columns: 1.2fr 1fr 1.2fr 1fr 48px; align-items: center; gap: 10px;
+    padding: 12px 24px; border-bottom: 1px solid var(--gl-line); color: var(--gl-text); text-decoration: none; font-size: 13px; }
+.gl-report__rounds-list a:hover { background: #fafbf9; text-decoration: none; }
+.gl-report__rounds-list small { display: block; margin-top: 3px; color: var(--gl-muted); font-size: 12px; }
+.gl-report__rounds-list a > span:last-child { text-align: right; }
+.gl-report__round--current a { background: var(--gl-sel-bg); box-shadow: inset 3px 0 0 var(--gl-good); }
+
+.gl-report__results { overflow: hidden; }
+.gl-report__results-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 14px 24px; }
+.gl-report__results-head h2 { margin: 0; font-size: 17px; font-weight: 600; color: var(--gl-ink); }
+.gl-report__change-filter { display: inline-flex; border: 1px solid var(--gl-line-strong); border-radius: 6px; overflow: hidden; }
+.gl-report__change-filter a { padding: 0 12px; line-height: 30px; font-size: 13px; font-weight: 600; color: var(--gl-text);
+    text-decoration: none; background: var(--gl-card); }
+.gl-report__change-filter a + a { border-left: 1px solid var(--gl-line); }
+.gl-report__change-filter a:hover { background: var(--gl-track); }
+.gl-report__change-filter a[aria-current="true"] { background: var(--gl-sel-bg); color: var(--gl-sel-text);
+    box-shadow: inset 0 -2px 0 var(--gl-good); }
+.gl-report__count { color: var(--gl-muted); font-weight: 400; }
+.gl-report__results .gl-report__scroll, .gl-report__results .gl-report__withdrawn { margin: 0 24px; }
+.gl-report__table--results { min-width: 640px; table-layout: fixed; }
+.gl-report__table--results th:first-child { width: 48%; }
+.gl-report__table--results th:nth-child(2), .gl-report__table--results th:nth-child(3) { width: 14%; }
+.gl-report .gl-report__table--results td { padding-top: 10px; padding-bottom: 10px; vertical-align: middle; }
+.gl-report__page { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.gl-report__page > .gl-report__icon { color: var(--gl-muted); }
+.gl-report__page-url { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gl-report__host { color: var(--gl-muted); }
+.gl-report__page-type { flex: none; color: var(--gl-muted); font-size: 12px; }
+.gl-report__row-change { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; white-space: nowrap; }
+.gl-report__row-change .gl-report__icon { width: 15px; height: 15px; stroke-width: 2.4; }
+.gl-report__row-change--higher { color: var(--gl-good); }
+.gl-report__row-change--lower { color: var(--gl-poor); }
+.gl-report__row-change--same { color: var(--gl-muted); font-weight: 400; }
+.gl-report__no-match td { text-align: center; color: var(--gl-muted); padding: 22px 8px; }
+.gl-report__results-foot { margin: 0; padding: 12px 24px 14px; }
+.gl-report__table--metrics { min-width: 560px; }
+.gl-report__metrics .gl-report__table--pages { margin-bottom: 4px; }
+
+.gl-report__status { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px;
+    margin-top: -6px; padding: 0 2px; font-size: 13px; color: var(--gl-muted); }
+.gl-report__queue, .gl-report__next { display: inline-flex; align-items: center; gap: 6px; }
+.gl-report__schedule { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.gl-report__track { display: block; }
+
+@media (max-width: 1280px) {
+    .gl-report__stats { grid-template-columns: 1fr 1fr; }
+    .gl-report__stat--pages { grid-column: span 2; border-left: 0 !important; border-top: 1px solid var(--gl-line);
+        margin-top: 18px; padding-top: 16px; }
+    .gl-report__rounds-list a { grid-template-columns: 1fr 1fr 1.2fr 1fr 28px; padding: 10px 16px; }
+}
+@media (max-width: 1100px) {
+    .gl-report { padding: 16px; }
+    .gl-report__stat { padding: 0 16px; }
+    .gl-report__devices label { padding: 0 10px; }
+    .gl-report__table--results th:first-child { width: 42%; }
+}
+/* The device and lab legends are for screen readers only in the toolbar: keep them out of the float of 0.7.4. */
+.gl-report__devices legend.gl-report__sr { float: none; width: 1px; margin: -1px; }

@@ -1,0 +1,32 @@
+<?xml version="1.0"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:module:Magento_Config:etc/system_file.xsd">
+    <system>
+        <section id="greenlight">
+            <group id="report" translate="label" type="text" sortOrder="40" showInDefault="1" showInWebsite="0"
+                   showInStore="0">
+                <label>Speed Report</label>
+                <field id="withdraw_slower" translate="label comment" type="select" sortOrder="10" showInDefault="1"
+                       showInWebsite="0" showInStore="0" canRestore="1">
+                    <label>Stop Serving Slower Copies</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <comment>Copies measured slower than the original are withdrawn and optimized again.</comment>
+                </field>
+                <field id="withdraw_score_drop" translate="label comment" type="text" sortOrder="20" showInDefault="1"
+                       showInWebsite="0" showInStore="0" canRestore="1">
+                    <label>Allowed Score Drop</label>
+                    <validate>validate-number validate-zero-or-greater</validate>
+                    <comment>Lighthouse points. 5 avoids withdrawing a good copy because of run-to-run noise.</comment>
+                    <depends><field id="withdraw_slower">1</field></depends>
+                </field>
+                <field id="withdraw_cls_rise" translate="label comment" type="text" sortOrder="30" showInDefault="1"
+                       showInWebsite="0" showInStore="0" canRestore="1">
+                    <label>Allowed Layout Shift Increase</label>
+                    <validate>validate-number validate-zero-or-greater</validate>
+                    <comment>Counted only when the copy's CLS is above 0.1 (the "good" limit).</comment>
+                    <depends><field id="withdraw_slower">1</field></depends>
+                </field>
+            </group>
+        </section>
+    </system>
+</config>

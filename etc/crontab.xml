@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:module:Magento_Cron:etc/crontab.xsd">
+    <group id="greenlight">
+        <job name="greenlight_reports_sync" instance="DuoLabs\LeggerioReports\Cron\SyncMeasurements" method="execute">
+            <schedule>*/5 * * * *</schedule>
+        </job>
+        <job name="greenlight_reports_rum_sync" instance="DuoLabs\LeggerioReports\Cron\SyncRum" method="execute">
+            <schedule>37 * * * *</schedule>
+        </job>
+        <job name="greenlight_reports_benchmark_sync" instance="DuoLabs\LeggerioReports\Cron\SyncBenchmark"
+             method="execute">
+            <schedule>41 * * * *</schedule>
+        </job>
+    </group>
+</config>

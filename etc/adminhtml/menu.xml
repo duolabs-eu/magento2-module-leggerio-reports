@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:module:Magento_Backend:etc/menu.xsd">
+    <menu>
+        <!-- 0.7.4: Duo Labs > Leggerio > Page Speed / Settings. The group takes the resource of the Duo Labs menu
+             itself (DuoLabs_Base::root, which every role with Page Speed already has: GrantMenuParentToSpeedRoles),
+             so a role with the Leggerio settings but without Page Speed still sees Settings. No new ACL resource. -->
+        <add id="DuoLabs_LeggerioReports::leggerio" title="Leggerio" translate="title" module="DuoLabs_LeggerioReports"
+             sortOrder="5" parent="DuoLabs_Base::root" resource="DuoLabs_Base::root"/>
+        <add id="DuoLabs_LeggerioReports::speed" title="Page Speed" translate="title" module="DuoLabs_LeggerioReports"
+             sortOrder="10" parent="DuoLabs_LeggerioReports::leggerio" action="greenlight_reports/speed"
+             resource="DuoLabs_LeggerioReports::speed"/>
+        <add id="DuoLabs_LeggerioReports::settings" title="Settings" translate="title" module="DuoLabs_LeggerioReports"
+             sortOrder="20" parent="DuoLabs_LeggerioReports::leggerio"
+             action="adminhtml/system_config/edit/section/greenlight" resource="DuoLabs_LeggerioConnector::config"/>
+        <!-- 0.7.4: the same report under Reports > Leggerio > Page Speed. -->
+        <add id="DuoLabs_LeggerioReports::report_leggerio" title="Leggerio" translate="title"
+             module="DuoLabs_LeggerioReports" sortOrder="90" parent="Magento_Reports::report"
+             resource="DuoLabs_LeggerioReports::speed"/>
+        <add id="DuoLabs_LeggerioReports::report_speed" title="Page Speed" translate="title"
+             module="DuoLabs_LeggerioReports" sortOrder="10" parent="DuoLabs_LeggerioReports::report_leggerio"
+             action="greenlight_reports/speed" resource="DuoLabs_LeggerioReports::speed"/>
+    </menu>
+</config>

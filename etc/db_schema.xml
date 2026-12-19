@@ -1,0 +1,107 @@
+<?xml version="1.0"?>
+<schema xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:framework:Setup/Declaration/Schema/etc/schema.xsd">
+    <table name="greenlight_report_measurement" resource="default" engine="innodb"
+           comment="Greenlight Page Speed Measurements">
+        <column xsi:type="int" name="measurement_id" unsigned="true" nullable="false" identity="true"
+                comment="Measurement ID"/>
+        <column xsi:type="varchar" name="uid" nullable="false" length="64" comment="Measurement ID at the Service"/>
+        <column xsi:type="text" name="url" nullable="false" comment="Page URL"/>
+        <column xsi:type="varchar" name="url_hash" nullable="false" length="40" comment="SHA-1 of the URL"/>
+        <column xsi:type="smallint" name="store_id" unsigned="true" nullable="true" identity="false"
+                comment="Store ID"/>
+        <column xsi:type="varchar" name="page_type" nullable="true" length="16"
+                comment="home|category|product|cms|other"/>
+        <column xsi:type="varchar" name="device" nullable="false" length="16" comment="mobile|desktop"/>
+        <column xsi:type="varchar" name="variant" nullable="false" length="16" comment="original|optimized"/>
+        <column xsi:type="smallint" name="score" unsigned="true" nullable="false" identity="false"
+                comment="Lighthouse Performance Score 0-100"/>
+        <column xsi:type="int" name="lcp_ms" unsigned="true" nullable="true" identity="false"
+                comment="Largest Contentful Paint, ms"/>
+        <column xsi:type="int" name="tbt_ms" unsigned="true" nullable="true" identity="false"
+                comment="Total Blocking Time, ms"/>
+        <column xsi:type="decimal" name="cls" scale="3" precision="6" unsigned="true" nullable="true"
+                comment="Cumulative Layout Shift"/>
+        <column xsi:type="int" name="bytes" unsigned="true" nullable="true" identity="false"
+                comment="Transfer Size, bytes"/>
+        <column xsi:type="smallint" name="requests" unsigned="true" nullable="true" identity="false"
+                comment="Network Requests"/>
+        <column xsi:type="datetime" name="measured_at" nullable="false" comment="Measured At (UTC)"/>
+        <!-- 0.3.3: psi = PageSpeed Insights (Google's lab), local = Lighthouse on the service. Their scores are not
+             comparable; rows stored before 0.3.3 were all local. -->
+        <column xsi:type="varchar" name="source" nullable="false" length="8" default="local" comment="local|psi"/>
+        <!-- 0.7.0: start of the service's measurement round (UTC); null for rows of services that do not send it. -->
+        <column xsi:type="datetime" name="round_at" nullable="true" comment="Measurement Round Start (UTC)"/>
+        <constraint xsi:type="primary" referenceId="PRIMARY">
+            <column name="measurement_id"/>
+        </constraint>
+        <constraint xsi:type="unique" referenceId="GREENLIGHT_REPORT_MEASUREMENT_UID">
+            <column name="uid"/>
+        </constraint>
+        <index referenceId="GREENLIGHT_REPORT_MEASUREMENT_DEVICE_MEASURED_AT" indexType="btree">
+            <column name="device"/>
+            <column name="measured_at"/>
+        </index>
+    </table>
+    <!-- Field data (0.2.0): daily histograms of real visitors from GET /__gl/api/rum, one row per service row. A sync
+         replaces rows (today's row grows during the day), it never adds counts up. -->
+    <table name="greenlight_report_rum" resource="default" engine="innodb" comment="Greenlight Field Data per Day">
+        <column xsi:type="int" name="row_id" unsigned="true" nullable="false" identity="true" comment="Row ID"/>
+        <column xsi:type="date" name="day" nullable="false" comment="Day (UTC)"/>
+        <column xsi:type="varchar" name="page_type" nullable="false" length="32" comment="Page Type"/>
+        <column xsi:type="varchar" name="device" nullable="false" length="16" comment="mobile|desktop"/>
+        <column xsi:type="varchar" name="variant" nullable="false" length="16" comment="original|optimized"/>
+        <column xsi:type="varchar" name="exp_group" nullable="false" length="1" default=""
+                comment="o|h, empty = no split test group"/>
+        <column xsi:type="int" name="sessions" unsigned="true" nullable="false" identity="false" default="0"
+                comment="Sessions"/>
+        <column xsi:type="int" name="views" unsigned="true" nullable="false" identity="false" default="0"
+                comment="Page Views"/>
+        <column xsi:type="text" name="histograms" nullable="false" comment="JSON {metric: [counts]}"/>
+        <column xsi:type="text" name="edges" nullable="false"
+                comment="JSON {metric: [bucket edges]} the counts belong to"/>
+        <constraint xsi:type="primary" referenceId="PRIMARY">
+            <column name="row_id"/>
+        </constraint>
+        <constraint xsi:type="unique" referenceId="GREENLIGHT_REPORT_RUM_DAY_PAGE_TYPE_DEVICE_VARIANT_EXP_GROUP">
+            <column name="day"/>
+            <column name="page_type"/>
+            <column name="device"/>
+            <column name="variant"/>
+            <column name="exp_group"/>
+        </constraint>
+    </table>
+    <!-- Benchmark (0.2.0): Chrome UX Report p75 of the shop and its competitors from GET /__gl/api/benchmark,
+         replaced as a whole on every daily sync. -->
+    <table name="greenlight_report_benchmark" resource="default" engine="innodb"
+           comment="Greenlight Competitor Benchmark">
+        <column xsi:type="int" name="benchmark_id" unsigned="true" nullable="false" identity="true" comment="Row ID"/>
+        <column xsi:type="varchar" name="origin" nullable="false" length="255" comment="https://host"/>
+        <column xsi:type="smallint" name="is_own" unsigned="true" nullable="false" identity="false" default="0"
+                comment="The shop itself"/>
+        <column xsi:type="varchar" name="device" nullable="false" length="16" comment="mobile|desktop"/>
+        <column xsi:type="int" name="lcp_ms" unsigned="true" nullable="true" identity="false"
+                comment="p75 LCP, ms; null = no data"/>
+        <column xsi:type="int" name="inp_ms" unsigned="true" nullable="true" identity="false"
+                comment="p75 INP, ms; null = no data"/>
+        <column xsi:type="decimal" name="cls" scale="3" precision="6" unsigned="true" nullable="true"
+                comment="p75 CLS; null = no data"/>
+        <column xsi:type="varchar" name="period" nullable="false" length="7" comment="YYYY-MM"/>
+        <column xsi:type="datetime" name="collected_at" nullable="true" comment="Collected At (UTC)"/>
+        <!-- 0.7.2: why a pair has no metrics and when the service tries again; null status = row of an older
+             version. -->
+        <column xsi:type="varchar" name="status" nullable="true" length="16" comment="ok|no_data|pending|error"/>
+        <column xsi:type="varchar" name="error" nullable="true" length="32"
+                comment="quota|key_refused|invalid_origin|failed"/>
+        <column xsi:type="datetime" name="retry_at" nullable="true" comment="Next try after a failed request (UTC)"/>
+        <column xsi:type="smallint" name="position" unsigned="true" nullable="true" identity="false"
+                comment="Service order of the origin"/>
+        <constraint xsi:type="primary" referenceId="PRIMARY">
+            <column name="benchmark_id"/>
+        </constraint>
+        <constraint xsi:type="unique" referenceId="GREENLIGHT_REPORT_BENCHMARK_ORIGIN_DEVICE">
+            <column name="origin"/>
+            <column name="device"/>
+        </constraint>
+    </table>
+</schema>

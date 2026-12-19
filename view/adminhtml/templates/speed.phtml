@@ -1,0 +1,1105 @@
+<?php
+/**
+ * Duo Labs > Leggerio > Page Speed (also Reports > Leggerio > Page Speed).
+ *
+ * 0.7.9: the top follows the designer's mockup (toolbar, summary card, test history, page results with a score
+ * change filter, queue and schedule); the sections below it are the ones the report had before. Everything works
+ * without JavaScript (links and forms); js/report.js only filters and opens panels in place.
+ *
+ * @var \DuoLabs\LeggerioReports\Block\Adminhtml\Speed $block
+ * @var \Magento\Framework\Escaper $escaper
+ */
+declare(strict_types=1);
+
+use DuoLabs\LeggerioReports\Model\ReportBuilder;
+use DuoLabs\LeggerioReports\Model\SyncState;
+use DuoLabs\LeggerioReports\Model\TrendChart;
+
+$device = $block->getDevice();
+$period = $block->getPeriod();
+$store = $block->getStoreFilter();
+$report = $block->getReport();
+$chart = $block->getChart();
+$trendBy = $block->getTrendBy();
+$rounds = $block->getRounds();
+$round = $block->getRound();
+$hasData = $report['pages'] !== [];
+$deviceLabels = ['mobile' => __('Mobile'), 'desktop' => __('Desktop')];
+$hasField = $block->hasFieldData();
+$rumStatus = $block->getSyncStatus(SyncState::RUM);
+$variantLabels = ['original' => __('Original pages'), 'optimized' => __('Optimized copies')];
+$source = $block->getSource();
+$sourceOptions = $block->getSourceOptions();
+$sourceLabels = [
+    'local' => __('Lighthouse on the Leggerio service'),
+    'psi' => __('PageSpeed Insights (Google)'),
+];
+$changeFilter = $block->getChangeFilter();
+$changeLabels = ['higher' => __('Higher scores'), 'same' => __('Unchanged'), 'lower' => __('Lower scores')];
+$canMeasure = $block->canMeasure() && $block->isMeasureEnabled();
+$historyMetrics = ['score' => __('Score'), 'lcp_ms' => __('Load time')];
+$benchmarkColumns = ['lcp' => 'lcp_ms', 'inp' => 'inp_ms', 'cls' => 'cls'];
+$icons = [
+    'mobile' => '<rect x="6" y="2" width="12" height="20" rx="2"></rect><path d="M11 18.5h2"></path>',
+    'desktop' => '<rect x="2" y="3" width="20" height="14" rx="2"></rect><path d="M12 17v4M8 21h8"></path>',
+    'history' => '<path d="M3 5v5h5M3.3 10a9 9 0 1 1 .7 6M12 7v5l3 2"></path>',
+    'refresh' => '<path d="M20.5 9A9 9 0 0 0 5 6L3 9m0-6v6h6m-5.5 6A9 9 0 0 0 19 18l2-3m0 6v-6h-6"></path>',
+    'shield' => '<path d="M12 2 4 5v6c0 6 5 9 8 11 3-2 8-5 8-11V5z"></path><path d="m8.5 11.8 2.4 2.4 4.8-5"></path>',
+    'chart' => '<path d="M3 3v18h18M7 16v-5m5 5V6m5 10V9"></path>',
+    'timer' => '<circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path>',
+    'calendar' => '<rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M8 3v4m8-4v4M3 10h18"></path>',
+    'up' => '<path d="M12 19V5m-6 6 6-6 6 6"></path>',
+    'down' => '<path d="M12 5v14m-6-6 6 6 6-6"></path>',
+    'home' => '<path d="m3 10 9-7 9 7v10H3zM10 20v-6h4v6"></path>',
+    'file' => '<path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h6"></path>',
+    'right' => '<path d="m9 6 6 6-6 6"></path>',
+];
+/** A change with its arrow (none when flat), e.g. <span class="gl-report__change gl-report__change--better">. */
+$badge = static function (string $class, array $change, int $size) use ($escaper): string {
+    $trend = (string)$change['trend'];
+    $arrow = $trend === 'flat' ? '' : '<svg class="gl-report__trend gl-report__trend--'
+        . $escaper->escapeHtmlAttr($trend) . '" viewBox="0 0 10 10" width="' . $size . '" height="' . $size
+        . '" aria-hidden="true" focusable="false"><path d="M5 1 9.5 9h-9z"></path></svg>';
+    $text = $change['text'] . (isset($change['label']) ? ' ' . $change['label'] : '');
+
+    return '<span class="' . $class . ' ' . $class . '--' . $escaper->escapeHtmlAttr($change['direction']) . '"'
+        . (isset($change['title']) ? ' title="' . $escaper->escapeHtmlAttr($change['title']) . '"' : '') . '>'
+        . $arrow . $escaper->escapeHtml($text) . '</span>';
+};
+/** A value in the colour of its rating (none without one): <span class="gl-report__rate--good">92</span>. */
+$rated = static fn (string $classes, ?string $rating, mixed $value): string => '<span class="' . $classes
+    . 'gl-report__rate--' . $escaper->escapeHtmlAttr($rating ?: 'none') . '">' . $escaper->escapeHtml((string)$value)
+    . '</span>';
+/** A pair cell ({rating, text}) in the colour of its rating. */
+$ratedCell = static fn (array $cell, string $classes = ''): string => $rated($classes, $cell['rating'], $cell['text']);
+/** Share bar of good / needs improvement / poor views in percent (SVG attributes, no inline style). */
+$sharesBar = static fn (float $good, float $ni, float $poor): string => '<svg class="gl-report__shares-bar"'
+    . ' viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true" focusable="false">'
+    . '<rect class="gl-report__share--good" x="0" y="0" height="8" width="' . $good . '"></rect>'
+    . '<rect class="gl-report__share--ni" x="' . $good . '" y="0" height="8" width="' . $ni . '"></rect>'
+    . '<rect class="gl-report__share--poor" x="' . round($good + $ni, 1) . '" y="0" height="8" width="' . $poor
+    . '"></rect></svg>';
+/** p75 of the optimized copies in the colour of its rating. */
+$p75 = static fn (string $rating, mixed $text): string => '<span class="gl-report__p75 gl-report__p75--'
+    . $escaper->escapeHtmlAttr($rating) . ' gl-report__after">' . $escaper->escapeHtml((string)$text) . '</span>';
+/** The unit after a value, nothing without one. */
+$unit = static fn (string $unit): string => $unit === ''
+    ? ''
+    : ' <span class="gl-report__unit">' . $escaper->escapeHtml($unit) . '</span>';
+/** Static icon markup of the list above (no user data), as an inline SVG. */
+$icon = static fn (string $name): string => '<svg class="gl-report__icon gl-report__icon--'
+    . $escaper->escapeHtmlAttr($name)
+    . '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"'
+    . ' stroke-linejoin="round" aria-hidden="true" focusable="false">' . $icons[$name] . '</svg>';
+?>
+<div class="gl-report" data-mage-init="<?= $escaper->escapeHtmlAttr('{"DuoLabs_LeggerioReports/js/report": {}}') ?>">
+    <div class="gl-report__toolbar">
+        <form class="gl-report__filters" action="<?= $escaper->escapeUrl($block->getFilterUrl()) ?>" method="get"
+              data-mage-init="<?= $escaper->escapeHtmlAttr('{"DuoLabs_LeggerioReports/js/filters": {}}') ?>">
+            <div class="gl-report__field">
+                <label for="gl-report-store" class="gl-report__sr"><?= $escaper->escapeHtml(__('Store view')) ?></label>
+                <select id="gl-report-store" name="store" class="admin__control-select">
+                    <option value="0"><?= $escaper->escapeHtml(__('All store views')) ?></option>
+                    <?php foreach ($block->getStoreOptions() as $id => $name): ?>
+                        <option value="<?= (int)$id ?>"<?= $id === $store ? ' selected' : '' ?>><?=
+                            $escaper->escapeHtml($name) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <fieldset class="gl-report__devices">
+                <legend class="gl-report__sr"><?= $escaper->escapeHtml(__('Device')) ?></legend>
+                <?php foreach ($deviceLabels as $code => $label): ?>
+                    <input type="radio" name="device" id="gl-report-device-<?= $escaper->escapeHtmlAttr($code) ?>"
+                           value="<?= $escaper->escapeHtmlAttr($code) ?>"<?= $code === $device ? ' checked' : '' ?>>
+                    <label for="gl-report-device-<?= $escaper->escapeHtmlAttr($code) ?>"><?=
+                        /* @noEscape */ $icon($code) ?><?= $escaper->escapeHtml($label) ?></label>
+                <?php endforeach; ?>
+            </fieldset>
+            <div class="gl-report__field gl-report__field--period">
+                <label for="gl-report-period" class="gl-report__sr"><?= $escaper->escapeHtml(__('Period')) ?></label>
+                <select id="gl-report-period" name="period" class="admin__control-select">
+                    <?php foreach ($block::PERIODS as $days): ?>
+                        <option value="<?= (int)$days ?>"<?= $days === $period ? ' selected' : '' ?>><?=
+                            $escaper->escapeHtml(__('Last %1 days', $days)) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <?php if (count($sourceOptions) > 1): ?>
+                <fieldset class="gl-report__devices gl-report__sources">
+                    <legend class="gl-report__sr"><?= $escaper->escapeHtml(__('Measured by')) ?></legend>
+                    <?php foreach ($sourceOptions as $code): ?>
+                        <input type="radio" name="source" id="gl-report-source-<?= $escaper->escapeHtmlAttr($code) ?>"
+                               value="<?= $escaper->escapeHtmlAttr($code) ?>"<?= $code === $source ? ' checked' : '' ?>>
+                        <label for="gl-report-source-<?= $escaper->escapeHtmlAttr($code) ?>"><?=
+                            $escaper->escapeHtml($sourceLabels[$code] ?? $code) ?></label>
+                    <?php endforeach; ?>
+                </fieldset>
+            <?php endif; ?>
+            <?php /* With JavaScript a change applies the filters at once (js/filters.js) and the button is only
+                     visually hidden; without it the button stays as it was. */ ?>
+            <button type="submit" class="action-default scalable gl-report__apply"><span><?=
+                $escaper->escapeHtml(__('Show')) ?></span></button>
+        </form>
+        <div class="gl-report__actions">
+            <?php if ($rounds !== []): ?>
+                <a class="gl-report__history-link" href="#gl-report-history" data-gl-open="gl-report-history"><?=
+                    /* @noEscape */ $icon('history') ?><?= $escaper->escapeHtml(__('Test history')) ?></a>
+            <?php endif; ?>
+            <?php if ($canMeasure): ?>
+                <form class="gl-report__measure" action="<?=
+                    $escaper->escapeUrl($block->getMeasureUrl()) ?>" method="post">
+                    <input name="form_key" type="hidden" value="<?= $escaper->escapeHtmlAttr($block->getFormKey()) ?>"/>
+                    <input name="device" type="hidden" value="<?= $escaper->escapeHtmlAttr($device) ?>"/>
+                    <input name="period" type="hidden" value="<?= (int)$period ?>"/>
+                    <input name="store" type="hidden" value="<?= (int)$store ?>"/>
+                    <?php if ($block->getAskedSource() !== null): ?>
+                        <input name="source" type="hidden" value="<?= $escaper->escapeHtmlAttr($source) ?>"/>
+                    <?php endif; ?>
+                    <?php if ($hasData): ?>
+                        <?php $pageCount = count($report['pages']); ?>
+                        <span class="gl-report__measure-pages"><?=
+                            $escaper->escapeHtml($pageCount === 1 ? __('1 page') : __('%1 pages', $pageCount)) ?></span>
+                    <?php endif; ?>
+                    <button type="submit" class="action-primary"><?= /* @noEscape */ $icon('refresh') ?><span><?=
+                        $escaper->escapeHtml(__('Measure again')) ?></span></button>
+                </form>
+            <?php endif; ?>
+        </div>
+    </div>
+    <?php if ($block->isMeasureConsentOff()): ?>
+        <p class="gl-report__notice gl-report__consent">
+            <strong><?= $escaper->escapeHtml(__('Lab measurements are switched off.')) ?></strong>
+            <?php if ($block->isMeasureEnabled()): ?>
+                <?= $escaper->escapeHtml(__(
+                    // phpcs:ignore Generic.Files.LineLength.TooLong -- translatable phrase
+                    'The Leggerio service reports that they were switched off for this site, for example on the site page of the Leggerio dashboard; this shop takes the setting over within 5 minutes.'
+                )) ?>
+            <?php else: ?>
+                <?= $escaper->escapeHtml(__(
+                    'The service takes no new measurements of this shop until the client consents.'
+                )) ?>
+            <?php endif; ?>
+            <?= $escaper->escapeHtml(__(
+                // phpcs:ignore Generic.Files.LineLength.TooLong -- translatable phrase
+                'To switch them on: Stores > Configuration > Leggerio > Page Speed Service > Field Data, Lab Measurements and Split Test > Lab Measurements, or on the site page of the Leggerio dashboard. Measurements already taken stay in the report.'
+            )) ?>
+        </p>
+    <?php endif; ?>
+    <?php $roundNotice = $block->getLastRoundNotice(!$hasData && $block->getMeasurementNote() !== null); ?>
+    <?php if ($roundNotice !== null): ?>
+        <div class="message message-warning gl-report__round">
+            <div><?= $escaper->escapeHtml($roundNotice) ?></div>
+        </div>
+    <?php endif; ?>
+    <?php $hiddenOther = $block->getHiddenOtherDomains(); ?>
+    <?php if ($hiddenOther > 0): ?>
+        <div class="message message-notice gl-report__other-domains">
+            <div><?= $escaper->escapeHtml($hiddenOther === 1
+                ? __('1 measurement of another domain (an old address) is not shown.')
+                : __('%1 measurements of other domains (old addresses) are not shown.', $hiddenOther)) ?></div>
+        </div>
+    <?php endif; ?>
+    <?php if (!$hasData): ?>
+        <div class="gl-report__empty">
+            <h2><?= $escaper->escapeHtml(__('No measurements for this selection yet')) ?></h2>
+            <p><?= $escaper->escapeHtml(__(
+                // phpcs:ignore Generic.Files.LineLength.TooLong -- translatable phrase
+                'The Leggerio service measures a page as the original and as the optimized copy. Results are pulled every 5 minutes by the "greenlight" cron group.'
+            )) ?></p>
+            <?php if ($block->getMeasurementNote() !== null): ?>
+                <p class="gl-report__notice"><?= $escaper->escapeHtml(__(
+                    'The service cannot measure this site: %1',
+                    $block->getMeasurementNote()
+                )) ?></p>
+            <?php endif; ?>
+            <p><?= $escaper->escapeHtml(__(
+                'To load measurements taken elsewhere: bin/magento greenlight:reports:import <file>'
+            )) ?></p>
+        </div>
+    <?php else: ?>
+        <?php $score = $report['summary']['score']; ?>
+        <?php $scoreBeforeRating = $block->labRating($score['before'], 'score'); ?>
+        <?php $scoreBefore = $block->formatScore($score['before']); ?>
+        <?php $scoreDifference = $block->getPairDifference(
+            ['score' => $score['before']],
+            ['score' => $score['after']],
+            'score'
+        ); ?>
+        <?php $loadTime = $block->getLoadTime(); ?>
+        <?php $counts = $block->getChangeCounts(); ?>
+        <section class="gl-report__card gl-report__summary" aria-label="<?= $escaper->escapeHtmlAttr(__('Summary')) ?>">
+            <?php if ($round !== null): ?>
+                <p class="gl-report__round-shown">
+                    <strong><?=
+                        $escaper->escapeHtml(__('Measurement round of %1.', $block->formatRound($round))) ?></strong>
+                    <a href="<?= $escaper->escapeUrl($block->getRoundUrl(null)) ?>"><?=
+                        $escaper->escapeHtml(__('Show the whole period')) ?></a>
+                </p>
+            <?php endif; ?>
+            <div class="gl-report__stats">
+                <div class="gl-report__stat">
+                    <h2 class="gl-report__stat-head"><?= $escaper->escapeHtml(__('Performance score')) ?></h2>
+                    <div class="gl-report__stat-body">
+                        <?php $afterRating = $block->labRating($score['after'], 'score') ?: 'none'; ?>
+                        <div class="gl-report__gauge gl-report__gauge--<?=
+                            $escaper->escapeHtmlAttr($afterRating) ?>" title="<?=
+                            $escaper->escapeHtmlAttr(__('Optimized copies')) ?>">
+                            <svg viewBox="0 0 84 84" aria-hidden="true" focusable="false">
+                                <circle class="gl-report__gauge-track" cx="42" cy="42" r="37"></circle>
+                                <circle class="gl-report__gauge-arc" cx="42" cy="42" r="37" pathLength="100"
+                                        stroke-dasharray="<?=
+                                            (int)$block->getGaugeLength($score['after']) ?> 100"></circle>
+                            </svg>
+                            <strong class="gl-report__after gl-report__rate--<?=
+                                $escaper->escapeHtmlAttr($afterRating) ?>"><?=
+                                $escaper->escapeHtml($block->formatScore($score['after'])) ?></strong>
+                        </div>
+                        <div class="gl-report__compare">
+                            <?php if ($scoreDifference !== null): ?>
+                                <?= /* @noEscape */ $badge('gl-report__change', $scoreDifference, 10) ?>
+                            <?php endif; ?>
+                            <span class="gl-report__muted"><?= $escaper->escapeHtml(__('Original')) ?> <?=
+                                /* @noEscape */ $rated('gl-report__before ', $scoreBeforeRating, $scoreBefore)
+                            ?></span>
+                        </div>
+                    </div>
+                </div>
+                <div class="gl-report__stat">
+                    <h2 class="gl-report__stat-head" title="<?= $escaper->escapeHtmlAttr(__(
+                        'Largest Contentful Paint: how long the main image or text takes to appear. Lower is better.'
+                    )) ?>"><?= $escaper->escapeHtml(__('Main content load time')) ?></h2>
+                    <div class="gl-report__stat-body">
+                        <?php if ($loadTime === null): ?>
+                            <span class="gl-report__speed">—</span>
+                        <?php else: ?>
+                            <?php $lcpAfter = $report['summary']['lcp_ms']['after']; ?>
+                            <span class="gl-report__speed gl-report__after gl-report__rate--<?=
+                                $escaper->escapeHtmlAttr($block->labRating($lcpAfter, 'lcp_ms') ?: 'none') ?>"><?=
+                                $escaper->escapeHtml($loadTime['after']) ?><span class="gl-report__unit"> <?=
+                                $escaper->escapeHtml(__('s')) ?></span></span>
+                            <div class="gl-report__compare">
+                                <?= /* @noEscape */ $badge('gl-report__change', $loadTime, 10) ?>
+                                <span class="gl-report__muted"><?=
+                                    $escaper->escapeHtml(__('Original %1 s', $loadTime['before'])) ?></span>
+                            </div>
+                        <?php endif; ?>
+                    </div>
+                </div>
+                <div class="gl-report__stat gl-report__stat--pages">
+                    <h2 class="gl-report__stat-head"><?= $escaper->escapeHtml($report['paired'] === 1
+                        ? __('1 page tested')
+                        : __('%1 pages tested', $report['paired'])) ?></h2>
+                    <div class="gl-report__stat-body gl-report__stat-body--bar">
+                        <svg class="gl-report__groups" viewBox="0 0 100 10" preserveAspectRatio="none"
+                            aria-hidden="true" focusable="false">
+                            <?php foreach ($block->getChangeBar() as $segment): ?>
+                                <rect class="gl-report__group-fill gl-report__group-fill--<?=
+                                    $escaper->escapeHtmlAttr($segment['group']) ?>"
+                                      x="<?= (float)$segment['x'] ?>" y="0" height="10" width="<?=
+                                            (float)max(0, $segment['width'] - 0.8) ?>"></rect>
+                            <?php endforeach; ?>
+                        </svg>
+                        <div class="gl-report__group-legend">
+                            <?php foreach ($changeLabels as $group => $label): ?>
+                                <a class="gl-report__group gl-report__group--<?=
+                                    $escaper->escapeHtmlAttr($group) ?>" data-gl-change="<?=
+                                    $escaper->escapeHtmlAttr($group) ?>"
+                                   href="<?= $escaper->escapeUrl($block->getChangeUrl($group)) ?>#gl-report-results"<?=
+                                        $group === $changeFilter ? ' aria-current="true"' : '' ?>><strong><?=
+                                        (int)$counts[$group] ?></strong> <?= $escaper->escapeHtml($label) ?></a>
+                            <?php endforeach; ?>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="gl-report__alert">
+                <?= /* @noEscape */ $icon('shield') ?>
+                <span><?=
+                    $escaper->escapeHtml(__('If the test copy is slower, visitors see the original page.')) ?></span>
+                <a class="gl-report__text-action" href="#gl-report-metrics" data-gl-open="gl-report-metrics"><?=
+                    /* @noEscape */ $icon('chart') ?><?= $escaper->escapeHtml(__('All metrics')) ?></a>
+            </div>
+        </section>
+
+        <?php if ($rounds !== []): ?>
+            <details class="gl-report__card gl-report__history" id="gl-report-history"<?=
+                $round !== null ? ' open' : '' ?>>
+                <summary><?= /* @noEscape */ $icon('history') ?><?= $escaper->escapeHtml(__('Test history')) ?>
+                    <span class="gl-report__muted"><?= $escaper->escapeHtml(__(
+                        '%1 · latest results by test date',
+                        $deviceLabels[$device]
+                    )) ?></span></summary>
+                <ul class="gl-report__rounds-list">
+                    <?php foreach (array_slice($rounds, 0, $block::ROUNDS_SHOWN) as $item): ?>
+                        <?php $current = $item['round'] === $round; ?>
+                        <li<?= $current ? ' class="gl-report__round--current"' : '' ?>>
+                            <a href="<?= $escaper->escapeUrl($block->getRoundUrl($item['round'])) ?>"<?=
+                                $current ? ' aria-current="true"' : '' ?>>
+                                <span><strong><?=
+                                    $escaper->escapeHtml($block->formatRoundDate($item['round'])) ?></strong>
+                                    <small><?= $escaper->escapeHtml($item['pages'] > $item['paired']
+                                        ? __('%1 of %2 pages', $item['paired'], $item['pages'])
+                                        : __('%1 pages', $item['paired'])) ?></small></span>
+                                <?php foreach ($historyMetrics as $metric => $metricLabel): ?>
+                                    <?php $pair = $block->getPairCells(
+                                        [$metric => $item[$metric]['before']],
+                                        [$metric => $item[$metric]['after']],
+                                        $metric
+                                    ); ?>
+                                    <span><strong><?= /* @noEscape */ $ratedCell($pair['before']) ?> → <?=
+                                        /* @noEscape */ $ratedCell($pair['after']) ?><?=
+                                        $metric === 'lcp_ms' ? ' ' . $escaper->escapeHtml(__('s')) : '' ?></strong>
+                                        <small><?= $escaper->escapeHtml($metricLabel) ?></small></span>
+                                <?php endforeach; ?>
+                                <span><strong><?=
+                                    $escaper->escapeHtml(__('%1 of %2', $item['faster'], $item['compared'])) ?></strong>
+                                    <small><?= $escaper->escapeHtml(__('Copy loads faster')) ?></small></span>
+                                <span class="gl-report__muted"><?=
+                                    $current ? $escaper->escapeHtml(__('Shown')) : /* @noEscape */ $icon('right')
+                                ?></span>
+                            </a>
+                        </li>
+                    <?php endforeach; ?>
+                </ul>
+                <p class="gl-report__muted">
+                    <?= $escaper->escapeHtml(__(
+                        // phpcs:ignore Generic.Files.LineLength.TooLong -- translatable phrase
+                        'Each round the Leggerio service measures your pages twice: as the original and as the optimized copy. Medians of the pages measured both ways in the round, %1; newest first.',
+                        $deviceLabels[$device]
+                    )) ?>
+                    <?php if ($round !== null): ?>
+                        <a href="<?= $escaper->escapeUrl($block->getRoundUrl(null)) ?>"><?=
+                            $escaper->escapeHtml(__('Show the whole period')) ?></a>
+                    <?php endif; ?>
+                    <?php if (count($rounds) > $block::ROUNDS_SHOWN): ?>
+                        <?= $escaper->escapeHtml(__(
+                            'The latest %1 rounds of the period are listed.',
+                            $block::ROUNDS_SHOWN
+                        )) ?>
+                    <?php endif; ?>
+                </p>
+            </details>
+        <?php endif; ?>
+
+        <section class="gl-report__card gl-report__results" id="gl-report-results"
+            aria-labelledby="gl-report-results-title">
+            <div class="gl-report__results-head">
+                <h2 id="gl-report-results-title"><?= $escaper->escapeHtml(__('Page results')) ?></h2>
+                <nav class="gl-report__change-filter" aria-label="<?=
+                    $escaper->escapeHtmlAttr(__('Filter by score change')) ?>">
+                    <?php foreach (['all' => __('All')] + $changeLabels as $group => $label): ?>
+                        <a href="<?=
+                            $escaper->escapeUrl($block->getChangeUrl($group)) ?>#gl-report-results" data-gl-change="<?=
+                            $escaper->escapeHtmlAttr($group) ?>"<?=
+                            $group === $changeFilter ? ' aria-current="true"' : '' ?>><?=
+                            $escaper->escapeHtml($label) ?><?php if ($group !== 'all'): ?> <span
+                            class="gl-report__count"><?=
+                            (int)$counts[$group] ?></span><?php endif; ?></a>
+                    <?php endforeach; ?>
+                </nav>
+            </div>
+            <?php $withdrawn = $block->getWithdrawn(); ?>
+            <?php if ($withdrawn !== []): ?>
+                <div class="message message-warning gl-report__withdrawn">
+                    <div><?= $escaper->escapeHtml(__(
+                        // phpcs:ignore Generic.Files.LineLength.TooLong -- translatable phrase
+                        'Copies withdrawn because they measured slower than the original page. Visitors get the original; each page is optimized and measured again.'
+                    )) ?></div>
+                    <table class="data-grid gl-report__table gl-report__table--compact">
+                        <thead>
+                        <tr>
+                            <th class="data-grid-th"><?= $escaper->escapeHtml(__('Page')) ?></th>
+                            <th class="data-grid-th"><?= $escaper->escapeHtml(__('Device')) ?></th>
+                            <th class="data-grid-th"><?= $escaper->escapeHtml(__('Reason')) ?></th>
+                            <th class="data-grid-th"><?= $escaper->escapeHtml(__('When')) ?></th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <?php foreach (array_slice($withdrawn, 0, 10) as $w): ?>
+                            <?php $wDevice = is_scalar($w['device'] ?? null) ? (string)$w['device'] : ''; ?>
+                            <tr>
+                                <td class="gl-report__url"><?=
+                                    $escaper->escapeHtml(is_scalar($w['url'] ?? null) ? (string)$w['url'] : '') ?></td>
+                                <td><?= $escaper->escapeHtml($deviceLabels[$wDevice] ?? $wDevice) ?></td>
+                                <td><?= $escaper->escapeHtml(is_scalar($w['reason'] ?? null)
+                                    ? (string)$w['reason']
+                                    : '') ?></td>
+                                <td class="gl-report__muted"><?=
+                                    $escaper->escapeHtml($block->formatUtc(isset($w['at']) ? (int)$w['at'] : null))
+                                ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                    <?php if (count($withdrawn) > 10): ?>
+                        <div class="gl-report__muted"><?=
+                            $escaper->escapeHtml(__('and %1 more', count($withdrawn) - 10)) ?></div>
+                    <?php endif; ?>
+                </div>
+            <?php endif; ?>
+            <?php $paired = $block->getPairedPages(); ?>
+            <div class="gl-report__scroll">
+                <table class="data-grid gl-report__table gl-report__table--results">
+                    <thead>
+                    <tr>
+                        <th class="data-grid-th" scope="col"><?= $escaper->escapeHtml(__('Page')) ?></th>
+                        <th class="data-grid-th gl-report__num" scope="col"><?=
+                            $escaper->escapeHtml(__('Original score')) ?></th>
+                        <th class="data-grid-th gl-report__num" scope="col"><?=
+                            $escaper->escapeHtml(__('Test score')) ?></th>
+                        <th class="data-grid-th" scope="col"><?= $escaper->escapeHtml(__('Change')) ?></th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <?php foreach ($paired as $page): ?>
+                        <?php $change = $page['change']; ?>
+                        <?php $group = $change['group'] ?? 'same'; ?>
+                        <?php $url = $block->splitUrl($page['url']); ?>
+                        <?php $pair = $block->getPairCells($page['before'], $page['after'], 'score'); ?>
+                        <tr data-gl-group="<?= $escaper->escapeHtmlAttr($group) ?>"<?=
+                            $changeFilter !== 'all' && $changeFilter !== $group ? ' hidden' : '' ?>>
+                            <td class="gl-report__page-cell" title="<?= $escaper->escapeHtmlAttr($page['url']) ?>">
+                                <div class="gl-report__page">
+                                    <?= /* @noEscape */ $icon($page['type'] === 'home' ? 'home' : 'file') ?>
+                                    <span class="gl-report__page-url"><span class="gl-report__host"><?=
+                                        $escaper->escapeHtml($url['host']) ?></span><?=
+                                        $escaper->escapeHtml($url['path']) ?></span>
+                                    <span class="gl-report__page-type"><?=
+                                        $escaper->escapeHtml($block->getTypeLabel($page['type'])) ?></span>
+                                </div>
+                            </td>
+                            <td class="gl-report__num"><?= /* @noEscape */ $ratedCell($pair['before']) ?></td>
+                            <td class="gl-report__num gl-report__num--strong"><?=
+                                /* @noEscape */ $ratedCell($pair['after']) ?></td>
+                            <td>
+                                <?php if ($change !== null): ?>
+                                    <span class="gl-report__row-change gl-report__row-change--<?=
+                                        $escaper->escapeHtmlAttr($group) ?>">
+                                        <?php if ($change['trend'] !== 'flat'): ?>
+                                            <span
+                                                class="gl-report__sr"><?= $escaper->escapeHtml($change['trend'] === 'up'
+                                                ? __('Up')
+                                                : __('Down')) ?></span><?= /* @noEscape */ $icon($change['trend']) ?>
+                                        <?php endif; ?>
+                                        <?= $escaper->escapeHtml($change['text']) ?>
+                                    </span>
+                                <?php endif; ?>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                    <?php $shown = $changeFilter === 'all' ? count($paired) : (int)($counts[$changeFilter] ?? 0); ?>
+                    <tr class="gl-report__no-match" data-gl-empty="1"<?= $shown > 0 ? ' hidden' : '' ?>>
+                        <td colspan="4">
+                            <?= $escaper->escapeHtml(__('No pages match this filter.')) ?>
+                            <a href="<?=
+                                $escaper->escapeUrl($block->getChangeUrl('all'))
+                            ?>#gl-report-results" data-gl-change="all"><?=
+                                $escaper->escapeHtml(__('Show all pages')) ?></a>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+            <p class="gl-report__results-foot gl-report__muted">
+                <?= $escaper->escapeHtml(__(
+                    // phpcs:ignore Generic.Files.LineLength.TooLong -- translatable phrase
+                    'Medians of %1 pages measured both as the original and as the optimized copy; latest measurement of each.',
+                    $report['paired']
+                )) ?>
+                <?= $escaper->escapeHtml(__('Measured by: %1.', $sourceLabels[$source] ?? $source)) ?>
+                <?php if (count($sourceOptions) > 1): ?>
+                    <?= $escaper->escapeHtml(__(
+                        // phpcs:ignore Generic.Files.LineLength.TooLong -- translatable phrase
+                        'This period also has measurements by another lab. Scores of different labs are not comparable, so the summary, the trend and the pages show one lab at a time.'
+                    )) ?>
+                <?php endif; ?>
+                <?= $escaper->escapeHtml(__(
+                    'Score change in Lighthouse points; the percentage is of the original score.'
+                )) ?>
+            </p>
+        </section>
+
+        <details class="gl-report__card gl-report__metrics" id="gl-report-metrics">
+            <summary><?= /* @noEscape */ $icon('chart') ?><?= $escaper->escapeHtml(__('All metrics')) ?>
+                <span class="gl-report__muted"><?=
+                    $escaper->escapeHtml(__('Original vs. test copy, every page and metric')) ?></span></summary>
+            <div class="gl-report__scroll">
+                <table class="data-grid gl-report__table gl-report__table--metrics">
+                    <thead>
+                    <tr>
+                        <th class="data-grid-th"><?= $escaper->escapeHtml(__('Metric')) ?></th>
+                        <th class="data-grid-th gl-report__num"><?= $escaper->escapeHtml(__('Original')) ?></th>
+                        <th class="data-grid-th gl-report__num"><?= $escaper->escapeHtml(__('Test copy')) ?></th>
+                        <th class="data-grid-th"><?= $escaper->escapeHtml(__('Change')) ?></th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <?php foreach ($block->getAllMetrics() as $metricRow): ?>
+                        <?php $difference = $metricRow['difference']; ?>
+                        <tr>
+                            <td class="gl-report__type-name"><?= $escaper->escapeHtml($metricRow['label']) ?></td>
+                            <?php $metricBefore = $rated(
+                                'gl-report__before ',
+                                $metricRow['beforeRating'],
+                                $metricRow['before']
+                            ); ?>
+                            <?php $metricAfter = $rated(
+                                'gl-report__after ',
+                                $metricRow['afterRating'],
+                                $metricRow['after']
+                            ); ?>
+                            <td class="gl-report__num"><?= /* @noEscape */ $metricBefore ?><?=
+                                /* @noEscape */ $unit($metricRow['unit']) ?></td>
+                            <td class="gl-report__num gl-report__num--strong"><?= /* @noEscape */ $metricAfter ?><?=
+                                /* @noEscape */ $unit($metricRow['unit']) ?></td>
+                            <td>
+                                <?php if ($difference !== null): ?>
+                                    <?= /* @noEscape */ $badge('gl-report__change', $difference, 10) ?>
+                                <?php endif; ?>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+            <p class="gl-report__muted"><?= $escaper->escapeHtml(__(
+                // phpcs:ignore Generic.Files.LineLength.TooLong -- translatable phrase
+                'Each number is the median of the latest Lighthouse tests of the pages measured both ways. Good: score 90 or more, LCP 2.5 s or less, TBT 200 ms or less, CLS 0.1 or less.'
+            )) ?></p>
+            <h3 class="gl-report__subtitle"><?= $escaper->escapeHtml(__('Every page')) ?></h3>
+            <div class="gl-report__scroll">
+                <table class="data-grid gl-report__table gl-report__table--pages">
+                    <thead>
+                    <tr>
+                        <th class="data-grid-th"><?= $escaper->escapeHtml(__('Page')) ?></th>
+                        <th class="data-grid-th"><?= $escaper->escapeHtml(__('Type')) ?></th>
+                        <th class="data-grid-th gl-report__num"><?= $escaper->escapeHtml(__('Score')) ?></th>
+                        <th class="data-grid-th gl-report__num"><?= $escaper->escapeHtml(__('LCP, s')) ?></th>
+                        <th class="data-grid-th gl-report__num"><?= $escaper->escapeHtml(__('TBT, ms')) ?></th>
+                        <th class="data-grid-th gl-report__num"><?= $escaper->escapeHtml(__('CLS')) ?></th>
+                        <th class="data-grid-th gl-report__num"><?= $escaper->escapeHtml(__('Weight, MB')) ?></th>
+                        <th class="data-grid-th gl-report__num"><?= $escaper->escapeHtml(__('Requests')) ?></th>
+                        <th class="data-grid-th"><?= $escaper->escapeHtml(__('Measured')) ?></th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <?php foreach ($report['pages'] as $page): ?>
+                        <?php $measured = $page['after']['measured_at'] ?? $page['before']['measured_at'] ?? ''; ?>
+                        <tr>
+                            <td class="gl-report__url"><?= $escaper->escapeHtml($page['url']) ?></td>
+                            <td><?= $escaper->escapeHtml($block->getTypeLabel($page['type'])) ?></td>
+                            <?php foreach (['score', 'lcp_ms', 'tbt_ms', 'cls', 'bytes', 'requests'] as $metric): ?>
+                                <?php $difference = $block->getPairDifference(
+                                    $page['before'],
+                                    $page['after'],
+                                    $metric
+                                ); ?>
+                                <td class="gl-report__num<?= $metric === 'score' ? ' gl-report__num--strong' : '' ?>">
+                                    <?php $pair = $block->getPairCells($page['before'], $page['after'], $metric); ?>
+                                    <?= /* @noEscape */ $ratedCell($pair['before']) ?> → <?=
+                                        /* @noEscape */ $ratedCell($pair['after']) ?>
+                                    <?php if ($difference !== null): ?>
+                                        <?= /* @noEscape */ $badge('gl-report__diff', $difference, 8) ?>
+                                    <?php endif; ?>
+                                </td>
+                            <?php endforeach; ?>
+                            <td class="gl-report__muted"><?=
+                                $escaper->escapeHtml(substr((string)$measured, 0, 16)) ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+            <p class="gl-report__muted">
+                <?= $escaper->escapeHtml(__(
+                    // phpcs:ignore Generic.Files.LineLength.TooLong -- translatable phrase
+                    'Every value is shown as original → optimized copy, with the difference of the copy under it (better or worse; the arrow shows whether the value went up or down). Colours follow the Lighthouse bands: green good, amber needs improvement, red poor. Lab measurements (Lighthouse) by the Leggerio service, times in UTC.'
+                )) ?>
+            </p>
+        </details>
+    <?php endif; ?>
+
+    <?php $queued = $block->getQueuedText(); ?>
+    <?php $nextTest = $block->getNextScheduleText(); ?>
+    <?php $schedule = $block->getScheduleText(false); ?>
+    <?php if ($queued !== null || $nextTest !== null || $schedule !== null): ?>
+        <div class="gl-report__status">
+            <?php if ($queued !== null): ?>
+                <?php $queue = $block->getQueue(); ?>
+                <?php $queueTitle = $queue['at'] === null ? '' : (string)__(
+                    'As of %1. New results appear here within 5 minutes of being taken.',
+                    $block->formatUtc($queue['at'])
+                ); ?>
+                <span class="gl-report__queue"<?php if ($queueTitle !== ''): ?>
+                    title="<?= $escaper->escapeHtmlAttr($queueTitle) ?>"<?php endif; ?>>
+                    <?= /* @noEscape */ $icon('timer') ?><?= $escaper->escapeHtml($queued) ?></span>
+            <?php endif; ?>
+            <span class="gl-report__schedule">
+                <?php if ($schedule !== null): ?>
+                    <span class="gl-report__muted"><?= $escaper->escapeHtml($schedule) ?></span>
+                <?php endif; ?>
+                <?php if ($nextTest !== null): ?>
+                    <span class="gl-report__next"><?= /* @noEscape */ $icon('calendar') ?><?=
+                        $escaper->escapeHtml($nextTest) ?></span>
+                <?php endif; ?>
+            </span>
+        </div>
+    <?php endif; ?>
+
+    <?php $overview = $rumStatus === SyncState::PLAN_REQUIRED ? [] : $block->getFieldOverview(); ?>
+    <?php
+    // Why the chosen device and period have no field data; shown alone, or under the 28-day overview (0.7.6).
+    $fieldEmptyNotice = '';
+    if (!$hasField && $rumStatus !== SyncState::PLAN_REQUIRED):
+        // phpcs:ignore Magento2.Functions.DiscouragedFunction -- the notice is captured to show in one of two places
+        ob_start();
+        ?>
+        <?php $fieldEmpty = $block->getFieldEmptyReason(); ?>
+        <p class="gl-report__notice gl-report__field-empty">
+            <strong><?= $escaper->escapeHtml(__('Real visitors')) ?>:</strong>
+            <?php if ($fieldEmpty === 'off'): ?>
+                <?= $escaper->escapeHtml(__(
+                    // phpcs:ignore Generic.Files.LineLength.TooLong -- translatable phrase
+                    'Switched off. To collect them: Stores > Configuration > Leggerio > Page Speed Service > Field Data, Lab Measurements and Split Test > Collect Field Data (Real Visitors).'
+                )) ?>
+            <?php elseif ($fieldEmpty === 'inactive'): ?>
+                <?= $escaper->escapeHtml(__(
+                    // phpcs:ignore Generic.Files.LineLength.TooLong -- translatable phrase
+                    'Switched on, but nothing is collected: the Leggerio connector is off or not connected to the service. Check Stores > Configuration > Leggerio > Page Speed Service or run bin/magento greenlight:status.'
+                )) ?>
+            <?php elseif ($fieldEmpty === 'rum_off'): ?>
+                <?= $escaper->escapeHtml(__(
+                    // phpcs:ignore Generic.Files.LineLength.TooLong -- translatable phrase
+                    'The Leggerio service does not collect field data for this site yet. Nothing to do here: they appear once it does.'
+                )) ?>
+            <?php elseif ($fieldEmpty === 'not_synced'): ?>
+                <?= $escaper->escapeHtml(__(
+                    // phpcs:ignore Generic.Files.LineLength.TooLong -- translatable phrase
+                    'Not pulled from the Leggerio service yet. The "greenlight" cron group pulls them every hour; if this stays, check Stores > Configuration > Leggerio > Page Speed Service or run bin/magento greenlight:status.'
+                )) ?>
+            <?php elseif ($fieldEmpty === 'sync_error'): ?>
+                <?= $escaper->escapeHtml(__(
+                    // phpcs:ignore Generic.Files.LineLength.TooLong -- translatable phrase
+                    'The last pull from the Leggerio service failed; the next one runs within the hour. If this stays, check Stores > Configuration > Leggerio > Page Speed Service or run bin/magento greenlight:status.'
+                )) ?>
+            <?php else: ?>
+                <?= $escaper->escapeHtml(__('No page views in this period yet. Data is pulled every hour.')) ?>
+                <?php if ($block->isFieldConsentGated()): ?>
+                    <?= $escaper->escapeHtml(__('Only visitors who accepted analytics cookies are measured.')) ?>
+                <?php elseif ($block->isFieldWaitingForBanner()): ?>
+                    <?= $escaper->escapeHtml(__(
+                        // phpcs:ignore Generic.Files.LineLength.TooLong -- translatable phrase
+                        'Only visitors who accepted analytics cookies are measured, and your consent banner has to tell the script: see Stores > Configuration > Leggerio > Page Speed Service > Field Data Only After Analytics Consent.'
+                    )) ?>
+                <?php endif; ?>
+            <?php endif; ?>
+        </p>
+        <?php
+        $fieldEmptyNotice = (string)ob_get_clean();
+    endif;
+    ?>
+    <?php if ($hasField || $overview !== []): ?>
+        <?php $field = $block->getField(); ?>
+        <section class="gl-report__panel" aria-labelledby="gl-report-field">
+            <h2 id="gl-report-field"><?= $escaper->escapeHtml(__('Real visitors')) ?></h2>
+            <?php if ($overview !== []): ?>
+                <h3 class="gl-report__subtitle"><?=
+                    $escaper->escapeHtml(__('Last %1 days by device', $block::FIELD_OVERVIEW_DAYS)) ?></h3>
+                <div class="gl-report__scroll">
+                    <table class="data-grid gl-report__table gl-report__table--overview">
+                        <thead>
+                        <tr>
+                            <th class="data-grid-th"><?= $escaper->escapeHtml(__('Device')) ?></th>
+                            <th class="data-grid-th gl-report__num"><?=
+                                $escaper->escapeHtml(__('Page views of the copies')) ?></th>
+                            <th class="data-grid-th gl-report__num">LCP</th>
+                            <th class="data-grid-th gl-report__num">INP</th>
+                            <th class="data-grid-th gl-report__num">CLS</th>
+                            <th class="data-grid-th"><?= $escaper->escapeHtml(__('Core Web Vitals')) ?></th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <?php foreach ($overview as $overviewDevice => $line): ?>
+                            <tr>
+                                <td class="gl-report__type-name"><?=
+                                    $escaper->escapeHtml($deviceLabels[$overviewDevice] ?? $overviewDevice) ?></td>
+                                <td class="gl-report__num">
+                                    <?= (int)$line['views'] ?>
+                                    <?php if ($line['hasOriginal'] && $line['originalViews'] > 0): ?>
+                                        <br><span class="gl-report__muted"><?=
+                                            $escaper->escapeHtml(__('original %1', $line['originalViews'])) ?></span>
+                                    <?php endif; ?>
+                                </td>
+                                <?php foreach ($line['metrics'] as $cell): ?>
+                                    <td class="gl-report__num">
+                                        <?=
+                                            /* @noEscape */ $p75(
+                                                $cell['optimized']['rating'],
+                                                $cell['optimized']['text']
+                                            ) ?>
+                                        <?php if ($line['hasOriginal'] && $cell['original']['count'] > 0): ?>
+                                            <br><span class="gl-report__muted"><?= $escaper->escapeHtml(__(
+                                                'original %1',
+                                                $cell['original']['text']
+                                            )) ?></span>
+                                        <?php endif; ?>
+                                    </td>
+                                <?php endforeach; ?>
+                                <td>
+                                    <?php if ($line['passes'] === true): ?>
+                                        <span class="gl-report__verdict gl-report__verdict--good"><?=
+                                            $escaper->escapeHtml(__('Passed')) ?></span>
+                                    <?php elseif ($line['passes'] === false): ?>
+                                        <span class="gl-report__verdict gl-report__verdict--poor"><?=
+                                            $escaper->escapeHtml(__('Not passed')) ?></span>
+                                    <?php else: ?>
+                                        <span class="gl-report__muted"><?=
+                                            $escaper->escapeHtml(__('not enough data')) ?></span>
+                                    <?php endif; ?>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+                <p class="gl-report__muted">
+                    <?= $escaper->escapeHtml(__(
+                        // phpcs:ignore Generic.Files.LineLength.TooLong -- translatable phrase
+                        '75th percentile of the optimized copies over the last %1 days, whatever the filters above say, as Google assesses Core Web Vitals: passed when LCP, INP and CLS are all good (LCP up to 2.5 s, INP up to 200 ms, CLS up to 0.1).',
+                        $block::FIELD_OVERVIEW_DAYS
+                    )) ?>
+                </p>
+                <h3 class="gl-report__subtitle"><?=
+                    $escaper->escapeHtml(__('%1, last %2 days', $deviceLabels[$device], $period)) ?></h3>
+            <?php endif; ?>
+            <?php if (!$hasField): ?>
+                <?= /* @noEscape */ $fieldEmptyNotice ?>
+            <?php else: ?>
+                <p class="gl-report__muted">
+                    <?= $escaper->escapeHtml(__(
+                        // phpcs:ignore Generic.Files.LineLength.TooLong -- translatable phrase
+                        '75th percentile of %1 page views of real visitors (%2, last %3 days): three quarters of the views were this fast or faster. Bars: share of good / needs improvement / poor views.',
+                        $field['views'],
+                        $deviceLabels[$device],
+                        $period
+                    )) ?>
+                </p>
+                <?php if (!$field['hasOriginal']): ?>
+                    <p class="gl-report__notice">
+                        <?= $escaper->escapeHtml(__(
+                            // phpcs:ignore Generic.Files.LineLength.TooLong -- translatable phrase
+                            'Only the optimized copies have field data. Original pages are measured only when visitors get them: during the split test (holdout group) or while a page has no copy yet. Switch on the split test to compare both.'
+                        )) ?>
+                    </p>
+                <?php endif; ?>
+                <div class="gl-report__scroll">
+                    <table class="data-grid gl-report__table gl-report__table--field">
+                        <thead>
+                        <tr>
+                            <th class="data-grid-th"><?= $escaper->escapeHtml(__('Metric')) ?></th>
+                            <?php foreach ($variantLabels as $variant => $label): ?>
+                                <?php if ($variant === 'original' && !$field['hasOriginal']) { continue; } ?>
+                                <th class="data-grid-th"><?= $escaper->escapeHtml($label) ?> (<?=
+                                    (int)$field['variants'][$variant]['views'] ?>)</th>
+                            <?php endforeach; ?>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <?php foreach ($block->getFieldRows() as $row): ?>
+                            <tr>
+                                <td>
+                                    <span class="gl-report__type-name"><?= $escaper->escapeHtml($row['label']) ?></span>
+                                    <br><span class="gl-report__muted"><?= $escaper->escapeHtml($row['note']) ?></span>
+                                </td>
+                                <?php foreach (array_keys($variantLabels) as $variant): ?>
+                                    <?php if ($variant === 'original' && !$field['hasOriginal']) { continue; } ?>
+                                    <?php $cell = $row[$variant]; ?>
+                                    <td class="gl-report__num">
+                                        <span class="gl-report__p75 gl-report__p75--<?=
+                                            $escaper->escapeHtmlAttr($block->rating($cell['p75'], $row['metric'])) ?>
+                                            gl-report__<?= $variant === 'original' ? 'before' : 'after' ?>"><?=
+                                                $escaper->escapeHtml($cell['text']) ?></span>
+                                        <?php if ($cell['count'] > 0): ?>
+                                            <span class="gl-report__shares" aria-label="<?= $escaper->escapeHtmlAttr(__(
+                                                'Good %1, needs improvement %2, poor %3',
+                                                $block->formatPercent($cell['good']),
+                                                $block->formatPercent($cell['needsImprovement']),
+                                                $block->formatPercent($cell['poor'])
+                                            )) ?>">
+                                                <?php
+                                                $shareGood = (float)round($cell['good'] * 100, 1);
+                                                $shareNi = (float)round($cell['needsImprovement'] * 100, 1);
+                                                $sharePoor = (float)round($cell['poor'] * 100, 1);
+                                                ?>
+                                                <?= /* @noEscape */ $sharesBar($shareGood, $shareNi, $sharePoor) ?>
+                                            </span>
+                                            <span class="gl-report__muted"><?= $escaper->escapeHtml(__(
+                                                '%1 good · %2 poor',
+                                                $block->formatPercent($cell['good']),
+                                                $block->formatPercent($cell['poor'])
+                                            )) ?></span>
+                                        <?php endif; ?>
+                                    </td>
+                                <?php endforeach; ?>
+                            </tr>
+                        <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+                <?php $typeRows = $block->getFieldPageTypeRows(); ?>
+                <?php if (count($typeRows) > 1): ?>
+                    <h3 class="gl-report__subtitle"><?= $escaper->escapeHtml(__('By page type')) ?></h3>
+                    <div class="gl-report__scroll">
+                        <table class="data-grid gl-report__table gl-report__table--types">
+                            <thead>
+                            <tr>
+                                <th class="data-grid-th"><?= $escaper->escapeHtml(__('Page type')) ?></th>
+                                <th class="data-grid-th gl-report__num"><?=
+                                    $escaper->escapeHtml(__('Page views of the copies')) ?></th>
+                                <th class="data-grid-th gl-report__num">LCP</th>
+                                <th class="data-grid-th gl-report__num">INP</th>
+                                <th class="data-grid-th gl-report__num">CLS</th>
+                            </tr>
+                            </thead>
+                            <tbody>
+                            <?php foreach ($typeRows as $typeRow): ?>
+                                <tr>
+                                    <td class="gl-report__type-name"><?= $escaper->escapeHtml($typeRow['label']) ?></td>
+                                    <td class="gl-report__num">
+                                        <?= (int)$typeRow['views'] ?>
+                                        <?php if ($field['hasOriginal'] && $typeRow['originalViews'] > 0): ?>
+                                            <br><span class="gl-report__muted"><?= $escaper->escapeHtml(__(
+                                                'original %1',
+                                                $typeRow['originalViews']
+                                            )) ?></span>
+                                        <?php endif; ?>
+                                    </td>
+                                    <?php foreach ($typeRow['cells'] as $metric => $cell): ?>
+                                        <td class="gl-report__num">
+                                            <?=
+                                                /* @noEscape */ $p75(
+                                                    $block->rating($cell['optimized']['p75'], $metric),
+                                                    $cell['optimized']['text']
+                                                ) ?>
+                                            <?php if ($field['hasOriginal'] && $cell['original']['count'] > 0): ?>
+                                                <br><span class="gl-report__muted"><?= $escaper->escapeHtml(__(
+                                                    'original %1',
+                                                    $cell['original']['text']
+                                                )) ?></span>
+                                            <?php endif; ?>
+                                        </td>
+                                    <?php endforeach; ?>
+                                </tr>
+                            <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                <?php endif; ?>
+            <?php endif; ?>
+            <p class="gl-report__muted">
+                <?= $escaper->escapeHtml(__(
+                    // phpcs:ignore Generic.Files.LineLength.TooLong -- translatable phrase
+                    'Field data covers the whole site: the store view filter does not apply to it. INP is approximated by the longest interaction of a page view.'
+                )) ?>
+            </p>
+        </section>
+    <?php elseif ($rumStatus === SyncState::PLAN_REQUIRED): ?>
+        <p class="gl-report__notice"><strong><?= $escaper->escapeHtml(__('Real visitors')) ?>:</strong> <?=
+            $escaper->escapeHtml(__('Not included in your plan. Available on Growth and Scale.')) ?></p>
+    <?php else: ?>
+        <?= /* @noEscape */ $fieldEmptyNotice ?>
+    <?php endif; ?>
+
+    <?php if ($hasData): ?>
+        <div class="gl-report__row">
+            <section class="gl-report__panel gl-report__panel--wide">
+                <h2><?= $escaper->escapeHtml(__('Performance score over time')) ?></h2>
+                <?php $chartLabel = $trendBy === ReportBuilder::TREND_BY_DAY
+                    ? __('Daily median performance score of original pages and optimized copies')
+                    : __('Median performance score of original pages and optimized copies per measurement round'); ?>
+                <svg class="gl-report__chart" role="img" viewBox="0 0 <?= (int)TrendChart::WIDTH ?> <?=
+                    (int)TrendChart::HEIGHT ?>"
+                     aria-label="<?= $escaper->escapeHtmlAttr($chartLabel) ?>">
+                    <?php foreach ($chart['ticks'] as $tick): ?>
+                        <line class="gl-report__grid" x1="<?= (int)TrendChart::LEFT ?>" x2="<?=
+                            (int)TrendChart::RIGHT ?>"
+                              y1="<?= (float)$tick['y'] ?>" y2="<?= (float)$tick['y'] ?>"></line>
+                        <text class="gl-report__tick" x="<?= (int)TrendChart::LEFT - 8 ?>" y="<?=
+                            (float)$tick['y'] + 4 ?>"
+                              text-anchor="end"><?= (int)$tick['value'] ?></text>
+                    <?php endforeach; ?>
+                    <line class="gl-report__good" x1="<?= (int)TrendChart::LEFT ?>" x2="<?= (int)TrendChart::RIGHT ?>"
+                          y1="<?= (float)$chart['goodY'] ?>" y2="<?= (float)$chart['goodY'] ?>"></line>
+                    <text class="gl-report__good-label" x="<?= (int)TrendChart::LEFT + 6 ?>"
+                          y="<?= (float)$chart['goodY'] + 15 ?>"><?= $escaper->escapeHtml(__('good from 90')) ?></text>
+                    <?php foreach (['before', 'after'] as $series): ?>
+                        <?php if (count($chart[$series]) > 1): ?>
+                            <polyline class="gl-report__line gl-report__line--<?= $escaper->escapeHtmlAttr($series) ?>"
+                                      points="<?=
+                                            $escaper->escapeHtmlAttr($block->getPolyline($chart[$series]))
+                                        ?>"></polyline>
+                        <?php endif; ?>
+                        <?php foreach ($chart[$series] as $point): ?>
+                            <circle class="gl-report__dot gl-report__dot--<?= $escaper->escapeHtmlAttr($series) ?>"
+                                    cx="<?= (float)$point['x'] ?>" cy="<?= (float)$point['y'] ?>" r="4">
+                                <?php $pointDay = $point['round'] ? __('Round of %1', $point['day']) : $point['day']; ?>
+                                <title><?=
+                                    $escaper->escapeHtml($pointDay . ': ' . $block->formatScore($point['value']))
+                                ?></title>
+                            </circle>
+                        <?php endforeach; ?>
+                    <?php endforeach; ?>
+                    <?php if ($chart['firstDay'] !== null): ?>
+                        <text class="gl-report__tick" x="<?= (int)TrendChart::LEFT ?>" y="<?=
+                            (int)TrendChart::BOTTOM + 22 ?>"><?= $escaper->escapeHtml($chart['firstDay']) ?></text>
+                        <?php if ($chart['lastDay'] !== $chart['firstDay']): ?>
+                            <text class="gl-report__tick" x="<?= (int)TrendChart::RIGHT ?>" y="<?=
+                                (int)TrendChart::BOTTOM + 22 ?>"
+                                  text-anchor="end"><?= $escaper->escapeHtml($chart['lastDay']) ?></text>
+                        <?php endif; ?>
+                    <?php endif; ?>
+                </svg>
+                <p class="gl-report__legend">
+                    <span><i class="gl-report__key gl-report__key--before" aria-hidden="true"></i><?=
+                        $escaper->escapeHtml(__('Original pages')) ?></span>
+                    <span><i class="gl-report__key gl-report__key--after" aria-hidden="true"></i><?=
+                        $escaper->escapeHtml(__('Optimized copies')) ?></span>
+                    <?php if ($trendBy === ReportBuilder::TREND_BY_ROUND): ?>
+                        <span class="gl-report__muted"><?= $escaper->escapeHtml(__(
+                            // phpcs:ignore Generic.Files.LineLength.TooLong -- translatable phrase
+                            'Median per measurement round across measured pages, %1; each point is the day the round started.',
+                            $deviceLabels[$device]
+                        )) ?></span>
+                    <?php elseif ($trendBy === ReportBuilder::TREND_MIXED): ?>
+                        <span class="gl-report__muted"><?= $escaper->escapeHtml(__(
+                            // phpcs:ignore Generic.Files.LineLength.TooLong -- translatable phrase
+                            'Median per measurement round across measured pages, %1; each point is the day the round started. Measurements taken before the service reported rounds: daily median.',
+                            $deviceLabels[$device]
+                        )) ?></span>
+                    <?php else: ?>
+                        <span class="gl-report__muted"><?= $escaper->escapeHtml(__(
+                            'Daily median across measured pages, %1.',
+                            $deviceLabels[$device]
+                        )) ?></span>
+                    <?php endif; ?>
+                </p>
+            </section>
+
+            <section class="gl-report__panel">
+                <h2><?= $escaper->escapeHtml(__('Score by page type')) ?></h2>
+                <?php if ($report['types'] === []): ?>
+                    <p class="gl-report__muted"><?=
+                        $escaper->escapeHtml(__('No page has both measurements yet.')) ?></p>
+                <?php endif; ?>
+                <?php foreach ($report['types'] as $type): ?>
+                    <div class="gl-report__type">
+                        <span class="gl-report__type-name"><?=
+                            $escaper->escapeHtml($block->getTypeLabel($type['type'])) ?></span>
+                        <div class="gl-report__bar">
+                            <span class="gl-report__bar-label"><?= $escaper->escapeHtml(__('Before')) ?></span>
+                            <svg class="gl-report__track" viewBox="0 0 100 8" preserveAspectRatio="none"
+                                aria-hidden="true" focusable="false"><rect
+                                class="gl-report__fill gl-report__fill--before" x="0" y="0" height="8" rx="2" width="<?=
+                                (int)$block->barWidth($type['before']) ?>"></rect></svg>
+                            <?php $barBefore = $rated(
+                                'gl-report__bar-value gl-report__before ',
+                                $block->labRating($type['before'], 'score'),
+                                $block->formatScore($type['before'])
+                            ); ?>
+                            <?= /* @noEscape */ $barBefore ?>
+                        </div>
+                        <div class="gl-report__bar">
+                            <span class="gl-report__bar-label"><?= $escaper->escapeHtml(__('After')) ?></span>
+                            <svg class="gl-report__track" viewBox="0 0 100 8" preserveAspectRatio="none"
+                                aria-hidden="true" focusable="false"><rect
+                                class="gl-report__fill gl-report__fill--after" x="0" y="0" height="8" rx="2" width="<?=
+                                (int)$block->barWidth($type['after']) ?>"></rect></svg>
+                            <?php $barAfter = $rated(
+                                'gl-report__bar-value gl-report__after ',
+                                $block->labRating($type['after'], 'score'),
+                                $block->formatScore($type['after'])
+                            ); ?>
+                            <?= /* @noEscape */ $barAfter ?>
+                        </div>
+                    </div>
+                <?php endforeach; ?>
+            </section>
+        </div>
+    <?php endif; ?>
+
+    <?= $block->getChildHtml('experiment') ?>
+
+    <?php $benchmark = $block->getBenchmark(); ?>
+    <?php $benchmarkStatus = $block->getSyncStatus(SyncState::BENCHMARK); ?>
+    <?php $benchmarkOff = $benchmark === [] && $block->isBenchmarkOff(); ?>
+    <?php if ($benchmark !== [] || $benchmarkStatus === SyncState::PLAN_REQUIRED || $benchmarkOff): ?>
+        <section class="gl-report__panel" aria-labelledby="gl-report-benchmark">
+            <h2 id="gl-report-benchmark"><?= $escaper->escapeHtml(__('Against competitors')) ?></h2>
+            <?php if ($benchmarkOff): ?>
+                <p class="gl-report__notice"><?= $escaper->escapeHtml(__('Not available yet.')) ?></p>
+            <?php elseif ($benchmark === []): ?>
+                <p class="gl-report__notice"><?= $escaper->escapeHtml(__('Not included in your plan.')) ?></p>
+            <?php else: ?>
+                <div class="gl-report__scroll">
+                    <table class="data-grid gl-report__table gl-report__table--benchmark">
+                        <thead>
+                        <tr>
+                            <th class="data-grid-th">#</th>
+                            <th class="data-grid-th"><?= $escaper->escapeHtml(__('Site')) ?></th>
+                            <th class="data-grid-th"><?= $escaper->escapeHtml(__('LCP (p75)')) ?></th>
+                            <th class="data-grid-th"><?= $escaper->escapeHtml(__('INP (p75)')) ?></th>
+                            <th class="data-grid-th"><?= $escaper->escapeHtml(__('CLS (p75)')) ?></th>
+                            <th class="data-grid-th"><?= $escaper->escapeHtml(__('Period')) ?></th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <?php foreach ($benchmark as $index => $row): ?>
+                            <tr class="<?= (int)$row['is_own'] === 1 ? 'gl-report__own' : '' ?>">
+                                <td class="gl-report__num"><?= $row['lcp_ms'] === null ? '' : (int)$index + 1 ?></td>
+                                <td class="gl-report__url">
+                                    <?= $escaper->escapeHtml($row['origin']) ?>
+                                    <?php if ((int)$row['is_own'] === 1): ?>
+                                        <strong><?= $escaper->escapeHtml(__('(your shop)')) ?></strong>
+                                    <?php endif; ?>
+                                    <?php $benchmarkGap = $block->getBenchmarkGap($row); ?>
+                                    <?php $benchmarkRetry = $row['state'] === 'error'
+                                        ? null
+                                        : $block->getBenchmarkRetry($row); ?>
+                                    <?php if ($benchmarkRetry !== null): ?>
+                                        <br><span class="gl-report__muted"><?=
+                                            $escaper->escapeHtml($benchmarkRetry) ?></span>
+                                    <?php endif; ?>
+                                </td>
+                                <?php if ($benchmarkGap !== null): ?>
+                                    <td class="gl-report__muted" colspan="3"><?=
+                                        $escaper->escapeHtml($benchmarkGap) ?></td>
+                                <?php else: ?>
+                                    <?php foreach ($benchmarkColumns as $metric => $column): ?>
+                                        <?php $benchmarkRating = $block->rating($row[$column], $metric); ?>
+                                        <?php $benchmarkValue = $block->formatBenchmark($row[$column], $metric); ?>
+                                        <td class="gl-report__num gl-report__p75--<?=
+                                            $escaper->escapeHtmlAttr($benchmarkRating) ?>"><?=
+                                            $escaper->escapeHtml($benchmarkValue) ?></td>
+                                    <?php endforeach; ?>
+                                <?php endif; ?>
+                                <td class="gl-report__muted"><?= $escaper->escapeHtml((string)$row['period']) ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+                <p class="gl-report__muted">
+                    <?= $escaper->escapeHtml(__(
+                        // phpcs:ignore Generic.Files.LineLength.TooLong -- translatable phrase
+                        'Chrome UX Report: 75th percentile of real Chrome users over 28 days, %1, refreshed monthly by the Leggerio service. Ranked by LCP. "Not enough Chrome data for this site": Chrome has too few visits of that site; "no data" in a cell: too few for that metric.',
+                        $deviceLabels[$device]
+                    )) ?>
+                </p>
+                <?php $benchmarkNext = $block->getBenchmarkNextText(); ?>
+                <?php if ($benchmarkNext !== null): ?>
+                    <p class="gl-report__muted"><?= $escaper->escapeHtml($benchmarkNext) ?></p>
+                <?php endif; ?>
+            <?php endif; ?>
+        </section>
+    <?php endif; ?>
+</div>

@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:framework:ObjectManager/etc/config.xsd">
+    <type name="Magento\Framework\Console\CommandListInterface">
+        <arguments>
+            <argument name="commands" xsi:type="array">
+                <item name="greenlight_reports_sync"
+                      xsi:type="object">DuoLabs\LeggerioReports\Console\Command\SyncCommand</item>
+                <item name="greenlight_reports_import"
+                      xsi:type="object">DuoLabs\LeggerioReports\Console\Command\ImportCommand</item>
+            </argument>
+        </arguments>
+    </type>
+    <type name="DuoLabs\LeggerioReports\Model\MeasurementSync">
+        <arguments>
+            <argument name="regressionGuard" xsi:type="object">DuoLabs\LeggerioReports\Model\RegressionGuard</argument>
+        </arguments>
+    </type>
+    <type name="DuoLabs\LeggerioReports\Block\Adminhtml\Speed">
+        <arguments>
+            <argument name="regressionGuard" xsi:type="object">DuoLabs\LeggerioReports\Model\RegressionGuard</argument>
+        </arguments>
+    </type>
+</config>

@@ -1,0 +1,178 @@
+<?php
+/**
+ * "Experiment" section of the Page Speed report (0.7.7, own block and template; before it was part of speed.phtml).
+ *
+ * @var \DuoLabs\LeggerioReports\Block\Adminhtml\Experiment $block
+ * @var \Magento\Framework\Escaper $escaper
+ */
+declare(strict_types=1);
+
+use DuoLabs\LeggerioReports\Model\ExperimentReport;
+
+$speed = $block->getSpeed();
+if ($speed === null) {
+    return;
+}
+$experiment = $speed->getExperiment();
+if (!$speed->isExperimentEnabled() && $experiment['state'] === ExperimentReport::STATE_NONE) {
+    return;
+}
+?>
+<section class="gl-report__panel" aria-labelledby="gl-report-experiment">
+    <h2 id="gl-report-experiment"><?=
+        $escaper->escapeHtml(__('Experiment: optimized copies against original pages')) ?></h2>
+    <?php if ($experiment['state'] === ExperimentReport::STATE_NOT_IN_PLAN): ?>
+        <p class="gl-report__notice"><?= $escaper->escapeHtml(__('Not included in your plan.')) ?></p>
+    <?php elseif ($experiment['state'] === ExperimentReport::STATE_NONE): ?>
+        <p class="gl-report__muted"><?=
+            $escaper->escapeHtml(__('No sessions or orders of the split test in this period yet.')) ?></p>
+    <?php else: ?>
+        <?php $groups = $experiment['groups']; ?>
+        <div class="gl-report__scroll">
+            <table class="data-grid gl-report__table gl-report__table--experiment">
+                <thead>
+                <tr>
+                    <th class="data-grid-th"></th>
+                    <th class="data-grid-th"><?= $escaper->escapeHtml(__('Optimized copies (group o)')) ?></th>
+                    <th class="data-grid-th"><?= $escaper->escapeHtml(__('Original pages (group h)')) ?></th>
+                    <th class="data-grid-th"><?= $escaper->escapeHtml(__('Difference')) ?></th>
+                </tr>
+                </thead>
+                <tbody>
+                <tr>
+                    <td><?= $escaper->escapeHtml(__('Sessions')) ?></td>
+                    <td class="gl-report__num"><?= (int)$groups['o']['sessions'] ?></td>
+                    <td class="gl-report__num"><?= (int)$groups['h']['sessions'] ?></td>
+                    <td></td>
+                </tr>
+                <tr>
+                    <td><?= $escaper->escapeHtml(__('Orders')) ?></td>
+                    <td class="gl-report__num"><?= (int)$groups['o']['orders'] ?></td>
+                    <td class="gl-report__num"><?= (int)$groups['h']['orders'] ?></td>
+                    <td></td>
+                </tr>
+                <tr>
+                    <td><?= $escaper->escapeHtml(__('Conversion rate')) ?></td>
+                    <td class="gl-report__num gl-report__num--strong"><?=
+                        $escaper->escapeHtml($speed->formatPercent($groups['o']['conversion'], 2)) ?></td>
+                    <td class="gl-report__num gl-report__num--strong"><?=
+                        $escaper->escapeHtml($speed->formatPercent($groups['h']['conversion'], 2)) ?></td>
+                    <td class="gl-report__num">
+                        <?php if ($experiment['conversionDiff'] !== null): ?>
+                            <?=
+                                $escaper->escapeHtml(
+                                    sprintf('%+.2f', $experiment['conversionDiff'] * 100) . ' ' . __('points')
+                                ) ?>
+                            <?php if ($experiment['conversionLift'] !== null): ?>
+                                (<?= $escaper->escapeHtml(sprintf('%+.1f %%', $experiment['conversionLift'] * 100)) ?>)
+                            <?php endif; ?>
+                            <?php if ($experiment['conversionDiffCi'] !== null): ?>
+                                <?php $liftInterval = $experiment['conversionLiftCi'] === null
+                                    ? ''
+                                    : ' (' . $block->formatLiftInterval($experiment['conversionLiftCi']) . ')'; ?>
+                                <br><span class="gl-report__muted"><?= $escaper->escapeHtml(__(
+                                    '95 % interval: %1 points',
+                                    $block->formatPointsInterval($experiment['conversionDiffCi'])
+                                )) ?><?= $escaper->escapeHtml($liftInterval) ?></span>
+                            <?php endif; ?>
+                        <?php endif; ?>
+                    </td>
+                </tr>
+                <tr>
+                    <td><?= $escaper->escapeHtml(__('Revenue per session')) ?></td>
+                    <td class="gl-report__num"><?=
+                        $escaper->escapeHtml($speed->formatMoney($groups['o']['revenuePerSession'])) ?></td>
+                    <td class="gl-report__num"><?=
+                        $escaper->escapeHtml($speed->formatMoney($groups['h']['revenuePerSession'])) ?></td>
+                    <td class="gl-report__num">
+                        <?php $revenueDiff = $experiment['revenuePerSessionDiff']; ?>
+                        <?= $escaper->escapeHtml($revenueDiff === null
+                            ? ''
+                            : ($revenueDiff >= 0 ? '+' : '') . $speed->formatMoney($revenueDiff)) ?>
+                        <?php if ($experiment['revenuePerSessionDiff'] !== null): ?>
+                            <br><span class="gl-report__muted"><?= $escaper->escapeHtml(__('no verdict')) ?></span>
+                        <?php endif; ?>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+        <?php if ($experiment['state'] === ExperimentReport::STATE_COLLECTING): ?>
+            <p class="gl-report__notice">
+                <?= $escaper->escapeHtml(__(
+                    // phpcs:ignore Generic.Files.LineLength.TooLong -- translatable phrase
+                    'Not enough data yet: a verdict needs at least %1 orders in each group and %2 days of data (now %3 in the smaller one and %4 days).',
+                    ExperimentReport::MIN_ORDERS,
+                    ExperimentReport::MIN_DAYS,
+                    $experiment['minOrders'],
+                    $experiment['days']
+                )) ?>
+            </p>
+        <?php else: ?>
+            <?php
+            $verdicts = [
+                ExperimentReport::VERDICT_BETTER
+                    => __('The optimized copies convert better; the difference is statistically significant.'),
+                ExperimentReport::VERDICT_WORSE
+                    => __('The optimized copies convert worse; the difference is statistically significant.'),
+                ExperimentReport::VERDICT_NONE => __('No statistically significant difference in conversion so far.'),
+            ];
+            ?>
+            <p class="gl-report__notice gl-report__notice--<?=
+                $escaper->escapeHtmlAttr((string)$experiment['verdict']) ?>">
+                <?= $escaper->escapeHtml($verdicts[$experiment['verdict']] ?? '') ?>
+                <?=
+                    $escaper->escapeHtml(
+                        sprintf('(z = %.2f, p = %.3f)', (float)$experiment['z'], (float)$experiment['p'])
+                    ) ?>
+            </p>
+        <?php endif; ?>
+        <?php $resultShown = $experiment['state'] === ExperimentReport::STATE_RESULT; ?>
+        <?php $ordersAndDaysNeeded = $experiment['ordersNeeded'] !== null && $experiment['daysNeeded'] !== null
+            && $experiment['ordersNeeded'] > 0; ?>
+        <?php if ($experiment['unreachable'] === ExperimentReport::UNREACHABLE_DIFFERENCE): ?>
+            <p class="gl-report__muted"><?= $escaper->escapeHtml(__(
+                // phpcs:ignore Generic.Files.LineLength.TooLong -- translatable phrase
+                'At the current pace the difference seen so far is too small to confirm within %1 days of split test: the two groups convert about the same.',
+                ExperimentReport::MAX_DAYS
+            )) ?></p>
+        <?php elseif ($experiment['unreachable'] === ExperimentReport::UNREACHABLE_ORDERS): ?>
+            <p class="gl-report__muted"><?= $escaper->escapeHtml(__(
+                // phpcs:ignore Generic.Files.LineLength.TooLong -- translatable phrase
+                'At the current pace the smaller group does not reach %1 orders within %2 days of split test: too few orders for a verdict.',
+                ExperimentReport::MIN_ORDERS,
+                ExperimentReport::MAX_DAYS
+            )) ?></p>
+        <?php elseif ($experiment['ordersNeeded'] === 0 && (int)$experiment['daysNeeded'] > 0): ?>
+            <p class="gl-report__muted"><?= $escaper->escapeHtml(__(
+                'Enough orders: a verdict needs %1 more days of data.',
+                $experiment['daysNeeded']
+            )) ?></p>
+        <?php elseif ($ordersAndDaysNeeded): ?>
+            <?php $outlook = $resultShown
+                ? __(
+                    // phpcs:ignore Generic.Files.LineLength.TooLong -- translatable phrase
+                    'Confirming the difference seen so far would need about %1 more orders in the smaller group and %2 more days at the current pace.',
+                    $experiment['ordersNeeded'],
+                    $experiment['daysNeeded']
+                )
+                : __(
+                    'At the current pace a verdict needs about %1 more orders in the smaller group and %2 more days.',
+                    $experiment['ordersNeeded'],
+                    $experiment['daysNeeded']
+                ); ?>
+            <p class="gl-report__muted"><?= $escaper->escapeHtml($outlook) ?></p>
+        <?php elseif ($experiment['ordersNeeded'] !== null && $experiment['ordersNeeded'] > 0): ?>
+            <p class="gl-report__muted"><?= $escaper->escapeHtml(__(
+                'A verdict needs about %1 more orders in the smaller group.',
+                $experiment['ordersNeeded']
+            )) ?></p>
+        <?php endif; ?>
+    <?php endif; ?>
+    <p class="gl-report__muted">
+        <?= $escaper->escapeHtml(__(
+            // phpcs:ignore Generic.Files.LineLength.TooLong -- translatable phrase
+            'The whole split test so far (up to 180 days of field data), whatever the period above. Two-sided two-proportion z-test of the conversion rates, significant below p = 0.05, with a 95 % interval of the difference (computed a little differently, so near p = 0.05 it may just touch zero). No verdict before 100 orders in each group and 14 days (two full weeks: weekdays and weekends, and no early peeking). The estimate of the orders still needed is the number that would show the difference seen so far with 80 % certainty. Revenue per session is shown without a verdict: the shop keeps daily sums, not the revenue of each order. Sessions come from the field data, orders and revenue (base currency) from this shop; all store views and devices. A new visitor is assigned to a group on the first page view, which is always served as usual. Holdout visitors keep getting the original pages for 30 days.'
+        )) ?>
+    </p>
+</section>

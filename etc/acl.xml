@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:framework:Acl/etc/acl.xsd">
+    <acl>
+        <resources>
+            <resource id="Magento_Backend::admin">
+                <resource id="DuoLabs_Base::root" title="Duo Labs" translate="title" sortOrder="95">
+                    <resource id="DuoLabs_LeggerioReports::speed" title="Leggerio Page Speed" translate="title"
+                              sortOrder="200">
+                        <resource id="DuoLabs_LeggerioReports::measure" title="Request New Measurements"
+                                  translate="title" sortOrder="10"/>
+                    </resource>
+                </resource>
+            </resource>
+        </resources>
+    </acl>
+</config>
