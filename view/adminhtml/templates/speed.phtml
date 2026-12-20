@@ -191,6 +191,19 @@ $icon = static fn (string $name): string => '<svg class="gl-report__icon gl-repo
             <div><?= $escaper->escapeHtml($roundNotice) ?></div>
         </div>
     <?php endif; ?>
+    <?php $notices = [
+        $block->getWarmupProgress(),
+        $block->getFirstLookNotice(),
+        $block->getFullRoundNotice(),
+        $block->getHoldoutNotice(),
+    ]; ?>
+    <?php foreach ($notices as $notice): ?>
+        <?php if ($notice !== null): ?>
+            <div class="message message-notice gl-report__browser">
+                <div><?= $escaper->escapeHtml($notice) ?></div>
+            </div>
+        <?php endif; ?>
+    <?php endforeach; ?>
     <?php $hiddenOther = $block->getHiddenOtherDomains(); ?>
     <?php if ($hiddenOther > 0): ?>
         <div class="message message-notice gl-report__other-domains">
@@ -286,9 +299,8 @@ $icon = static fn (string $name): string => '<svg class="gl-report__icon gl-repo
                     </div>
                 </div>
                 <div class="gl-report__stat gl-report__stat--pages">
-                    <h2 class="gl-report__stat-head"><?= $escaper->escapeHtml($report['paired'] === 1
-                        ? __('1 page tested')
-                        : __('%1 pages tested', $report['paired'])) ?></h2>
+                    <h2 class="gl-report__stat-head"><?=
+                        $escaper->escapeHtml($block->getPagesHeading((int)$report['paired'])) ?></h2>
                     <div class="gl-report__stat-body gl-report__stat-body--bar">
                         <svg class="gl-report__groups" viewBox="0 0 100 10" preserveAspectRatio="none"
                             aria-hidden="true" focusable="false">
@@ -467,6 +479,17 @@ $icon = static fn (string $name): string => '<svg class="gl-report__icon gl-repo
                                     <span class="gl-report__page-type"><?=
                                         $escaper->escapeHtml($block->getTypeLabel($page['type'])) ?></span>
                                 </div>
+                                <?php $links = $block->getPageLinks((string)$page['url']); ?>
+                                <?php if ($links !== null): ?>
+                                    <div class="gl-report__page-links">
+                                        <a href="<?= $escaper->escapeUrl($links['pagespeed']) ?>" target="_blank"
+                                           rel="noopener noreferrer"><?=
+                                            $escaper->escapeHtml(__('Check in PageSpeed')) ?></a>
+                                        <a href="<?= $escaper->escapeUrl($links['copy']) ?>" target="_blank"
+                                           rel="noopener noreferrer"><?=
+                                            $escaper->escapeHtml(__('Open copy')) ?></a>
+                                    </div>
+                                <?php endif; ?>
                             </td>
                             <td class="gl-report__num"><?= /* @noEscape */ $ratedCell($pair['before']) ?></td>
                             <td class="gl-report__num gl-report__num--strong"><?=

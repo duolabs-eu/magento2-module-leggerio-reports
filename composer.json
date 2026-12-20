@@ -8,7 +8,7 @@
         }
     ],
     "license": "proprietary",
-    "version": "0.7.9",
+    "version": "0.8.0",
     "conflict": {
         "leggerio/module-reports": "*",
         "perfex/module-reports": "*",
@@ -17,7 +17,7 @@
     },
     "require": {
         "php": "~8.1.0||~8.2.0||~8.3.0||~8.4.0||~8.5.0",
-        "duolabs/module-leggerio-connector": ">=0.8.4 <1.0",
+        "duolabs/module-leggerio-connector": ">=0.9.1 <1.0",
         "duolabs/module-base": ">=0.1.0 <1.0",
         "magento/framework": "^103.0.6",
         "magento/module-backend": "^102.0",

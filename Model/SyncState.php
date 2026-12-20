@@ -31,7 +31,15 @@ class SyncState
     /** Reasons of a partial or failed round; any other reason counts as "failed". */
     /** A stored round older than this is not shown: the service's rounds are at most 31 days old, plus a margin. */
     public const ROUND_MAX_AGE_DAYS = 35;
-    public const ROUND_REASONS = ['quota', 'site_unavailable', 'not_served', 'refused', 'unmeasurable', 'failed'];
+    public const ROUND_REASONS = [
+        'quota', 'site_unavailable', 'not_served', 'refused', 'unmeasurable', 'cdn_blocked', 'failed',
+    ];
+    /** First measurement of a new site (0.9.1, "firstLook" of GET /measurements): {done, reason}. */
+    public const FIRST_LOOK = 'first_look';
+    public const FIRST_LOOK_REASONS = ['cdn_blocked'];
+    /** Counts of the report heading (0.9.1, "coverage" of GET /measurements). */
+    public const COVERAGE = 'coverage';
+    public const FULL_ROUND_STATES = ['waiting_copies', 'started', 'done'];
     public const PLAN_PATTERN = '/^[a-z][a-z0-9_]{0,31}$/';
 
     public const OK = 'ok';
@@ -430,6 +438,129 @@ class SyncState
      *
      * @return array<string, mixed>
      */
+    /**
+     * Store or clear "firstLook" of GET /measurements (0.9.1): {done: bool, reason: string|null}. An unknown reason
+     * is kept as null; anything not valid clears it.
+     *
+     * @param mixed $firstLook
+     * @param int $at
+     * @return bool Stored
+     */
+    public function recordFirstLook(mixed $firstLook, int $at): bool
+    {
+        $valid = null;
+        if (is_array($firstLook) && is_bool($firstLook['done'] ?? null)) {
+            $reason = $firstLook['reason'] ?? null;
+            $valid = [
+                'done' => $firstLook['done'],
+                'reason' => in_array($reason, self::FIRST_LOOK_REASONS, true) ? $reason : null,
+            ];
+        }
+
+        return $this->store(self::FIRST_LOOK, $valid === null ? null : $valid + ['at' => $at]);
+    }
+
+    /**
+     * First measurement of the site.
+     *
+     * @return array{done: bool, reason: string|null}|null
+     */
+    public function firstLook(): ?array
+    {
+        $stored = $this->all()[self::FIRST_LOOK] ?? null;
+        if (!is_array($stored) || !is_bool($stored['done'] ?? null)) {
+            return null;
+        }
+        $reason = $stored['reason'] ?? null;
+
+        return [
+            'done' => $stored['done'],
+            'reason' => in_array($reason, self::FIRST_LOOK_REASONS, true) ? $reason : null,
+        ];
+    }
+
+    /**
+     * Store or clear "coverage" of GET /measurements (0.9.1): {withCopy, measured, nextRoundAt, fullRound}.
+     *
+     * @param mixed $coverage
+     * @param int $at
+     * @return bool Stored
+     */
+    public function recordCoverage(mixed $coverage, int $at): bool
+    {
+        $valid = null;
+        if (is_array($coverage)) {
+            $withCopy = self::wholeCount($coverage['withCopy'] ?? null);
+            $measured = self::wholeCount($coverage['measured'] ?? null);
+            $next = $coverage['nextRoundAt'] ?? null;
+            $nextAt = $next === null ? null : MeasurementParser::isoTime($next);
+            $fullRound = $coverage['fullRound'] ?? null;
+            if ($withCopy !== null && $measured !== null && ($next === null || $nextAt !== null)) {
+                $valid = [
+                    'withCopy' => $withCopy,
+                    'measured' => $measured,
+                    'nextRoundAt' => $nextAt,
+                    'fullRound' => in_array($fullRound, self::FULL_ROUND_STATES, true) ? $fullRound : null,
+                ];
+            }
+        }
+
+        return $this->store(self::COVERAGE, $valid === null ? null : $valid + ['at' => $at]);
+    }
+
+    /**
+     * Counts of the report heading; null when the service sent none (older service).
+     *
+     * @return array{withCopy: int, measured: int, nextRoundAt: int|null, fullRound: string|null}|null
+     */
+    public function coverage(): ?array
+    {
+        $stored = $this->all()[self::COVERAGE] ?? null;
+        if (!is_array($stored)) {
+            return null;
+        }
+        $withCopy = $stored['withCopy'] ?? null;
+        $measured = $stored['measured'] ?? null;
+        $next = $stored['nextRoundAt'] ?? null;
+        $fullRound = $stored['fullRound'] ?? null;
+        if (!is_int($withCopy) || $withCopy < 0 || !is_int($measured) || $measured < 0
+            || ($next !== null && !is_int($next))
+        ) {
+            return null;
+        }
+
+        return [
+            'withCopy' => $withCopy,
+            'measured' => $measured,
+            'nextRoundAt' => $next,
+            'fullRound' => in_array($fullRound, self::FULL_ROUND_STATES, true) ? $fullRound : null,
+        ];
+    }
+
+    /**
+     * Store one key of the flag, or remove it for null.
+     *
+     * @param string $key
+     * @param array<string, mixed>|null $value
+     * @return bool Stored
+     */
+    private function store(string $key, ?array $value): bool
+    {
+        $all = $this->all();
+        if ($value === null) {
+            if (isset($all[$key])) {
+                unset($all[$key]);
+                $this->flagManager->saveFlag(self::FLAG, $all);
+            }
+
+            return false;
+        }
+        $all[$key] = $value;
+        $this->flagManager->saveFlag(self::FLAG, $all);
+
+        return true;
+    }
+
     private function all(): array
     {
         $data = $this->flagManager->getFlagData(self::FLAG);

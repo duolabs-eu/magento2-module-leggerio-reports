@@ -93,6 +93,9 @@ class MeasurementSync
                 $this->syncState->recordSchedule($data['schedule'] ?? null, $this->clock->now());
                 // Outcome of the latest round (0.7.3): shown even when older measurements exist.
                 $this->syncState->recordLastRound($data['lastRound'] ?? null, $this->clock->now());
+                // 0.9.1: the first measurement of a new site and the counts of the report heading.
+                $this->syncState->recordFirstLook($data['firstLook'] ?? null, $this->clock->now());
+                $this->syncState->recordCoverage($data['coverage'] ?? null, $this->clock->now());
             }
             $items = is_array($data['items'] ?? null) ? $data['items'] : [];
             $rows = $this->import($items);

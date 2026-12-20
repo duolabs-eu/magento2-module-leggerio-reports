@@ -16,9 +16,12 @@
             <argument name="regressionGuard" xsi:type="object">DuoLabs\LeggerioReports\Model\RegressionGuard</argument>
         </arguments>
     </type>
+    <!-- Optional constructor arguments are not autowired by Magento (it passes their default, null): every optional
+         dependency is named here. Test/Unit/Architecture/OptionalDependenciesWiredTest checks this. -->
     <type name="DuoLabs\LeggerioReports\Block\Adminhtml\Speed">
         <arguments>
             <argument name="regressionGuard" xsi:type="object">DuoLabs\LeggerioReports\Model\RegressionGuard</argument>
+            <argument name="warmupState" xsi:type="object">DuoLabs\LeggerioConnector\Model\WarmupState</argument>
         </arguments>
     </type>
 </config>

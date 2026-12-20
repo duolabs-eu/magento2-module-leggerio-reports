@@ -278,6 +278,7 @@
 .gl-report__page-url { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gl-report__host { color: var(--gl-muted); }
 .gl-report__page-type { flex: none; color: var(--gl-muted); font-size: 12px; }
+.gl-report__page-links { display: flex; gap: 12px; margin-top: 4px; font-size: 12px; }
 .gl-report__row-change { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; white-space: nowrap; }
 .gl-report__row-change .gl-report__icon { width: 15px; height: 15px; stroke-width: 2.4; }
 .gl-report__row-change--higher { color: var(--gl-good); }

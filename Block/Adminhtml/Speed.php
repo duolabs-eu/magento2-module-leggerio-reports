@@ -11,6 +11,7 @@ use DuoLabs\LeggerioConnector\Model\Config;
 use DuoLabs\LeggerioConnector\Model\ConsentGate;
 use DuoLabs\LeggerioConnector\Model\ConsentSync;
 use DuoLabs\LeggerioConnector\Model\ExperimentOrders;
+use DuoLabs\LeggerioConnector\Model\WarmupState;
 use DuoLabs\LeggerioReports\Model\BenchmarkRepository;
 use DuoLabs\LeggerioReports\Model\BenchmarkSync;
 use DuoLabs\LeggerioReports\Model\ExperimentReport;
@@ -144,7 +145,8 @@ class Speed extends Template
         private readonly ?RegressionGuard $regressionGuard = null,
         private readonly ?ConsentSync $consentSync = null,
         private readonly ?HostFilter $hostFilter = null,
-        private readonly ?ConsentGate $consentGate = null
+        private readonly ?ConsentGate $consentGate = null,
+        private readonly ?WarmupState $warmupState = null
     ) {
         parent::__construct($context, $data);
     }
@@ -1276,6 +1278,10 @@ class Speed extends Template
                 'unmeasurable' => __(
                     'The service cannot measure this site: it is not reachable for the measuring service.'
                 ),
+                'cdn_blocked' => __(
+                    // phpcs:ignore Generic.Files.LineLength.TooLong -- one translatable phrase, kept whole for i18n
+                    "The last measurement round did not finish: the shop's CDN (e.g. Cloudflare) blocks the measuring service and PageSpeed Insights could not measure the pages."
+                ),
                 default => __('The last measurement round did not finish because of a measurement error.'),
             };
             $next = $round['nextAttemptAt'];
@@ -1294,6 +1300,7 @@ class Speed extends Template
             'not_served' => __('optimized pages not served yet'),
             'refused' => __('original pages redirect or are closed to visitors'),
             'unmeasurable' => __('the site is not reachable for the measuring service'),
+            'cdn_blocked' => __("the shop's CDN blocks the measuring service"),
             default => __('measurement error'),
         };
         $text = (string)($round['failed'] === 1
@@ -1312,6 +1319,147 @@ class Speed extends Template
         }
 
         return $text;
+    }
+
+    /**
+     * First measurement of a new site that could not run (0.9.1, firstLook of GET /measurements).
+     *
+     * @return string|null
+     */
+    public function getFirstLookNotice(): ?string
+    {
+        if ($this->isMeasureConsentOff()) {
+            return null;
+        }
+        $firstLook = $this->syncState->firstLook();
+        if ($firstLook === null || $firstLook['done'] || $firstLook['reason'] !== 'cdn_blocked') {
+            return null;
+        }
+
+        return (string)__(
+            // phpcs:ignore Generic.Files.LineLength.TooLong -- one translatable phrase, kept whole for i18n
+            "The first measurement of your site could not run: the shop's CDN (e.g. Cloudflare) blocks the measuring service, and PageSpeed Insights could not measure the pages either. The optimized pages are served all the same."
+        );
+    }
+
+    /**
+     * Heading of the pages tile (0.9.1): pages with a copy, pages measured and the next round ("coverage" of the
+     * service);
+     * the number of tested pages with an older service.
+     *
+     * @param int $paired Pages with an original and a test measurement in the report
+     * @return string
+     */
+    public function getPagesHeading(int $paired): string
+    {
+        $coverage = $this->syncState->coverage();
+        if ($coverage === null) {
+            return (string)($paired === 1 ? __('1 page tested') : __('%1 pages tested', $paired));
+        }
+        $text = (string)($coverage['withCopy'] === 1
+            ? __('1 page with a copy, %1 measured', $coverage['measured'])
+            : __('%1 pages with a copy, %2 measured', $coverage['withCopy'], $coverage['measured']));
+        $next = $coverage['nextRoundAt'];
+        if ($next !== null) {
+            $text .= ', ' . ($next <= $this->clock->now()
+                ? __('next measurement soon')
+                : __('next measurement %1', $this->formatUtc($next)));
+        }
+
+        return $text;
+    }
+
+    /**
+     * Progress of the running warm-up with an estimate of the time left (0.9.1); null when none runs.
+     *
+     * @return string|null
+     */
+    public function getWarmupProgress(): ?string
+    {
+        $state = $this->warmupState?->get();
+        if ($state === null || !$state['active'] || $state['total'] <= 0) {
+            return null;
+        }
+        $perMinute = max(1, $this->config->getWarmupPagesPerMinute());
+        $left = (int)ceil(max(0, $state['total'] - $state['done']) / $perMinute);
+
+        return (string)($left <= 1
+            ? __('Optimizing pages: %1 of %2 requested, less than a minute left.', $state['done'], $state['total'])
+            : __(
+                'Optimizing pages: %1 of %2 requested, about %3 min left.',
+                $state['done'],
+                $state['total'],
+                $left
+            ));
+    }
+
+    /**
+     * The first full measurement round waits for copies of every main page type (0.9.1, coverage.fullRound).
+     *
+     * @return string|null
+     */
+    public function getFullRoundNotice(): ?string
+    {
+        if ($this->isMeasureConsentOff() || ($this->syncState->coverage()['fullRound'] ?? null) !== 'waiting_copies') {
+            return null;
+        }
+
+        return (string)__(
+            // phpcs:ignore Generic.Files.LineLength.TooLong -- one translatable phrase, kept whole for i18n
+            'The first full measurement starts as soon as the home page, a category, a product and a CMS page have their optimized copies.'
+        );
+    }
+
+    /**
+     * Links of a page row (0.9.1): PageSpeed Insights for the page and the page's optimized copy for one view
+     * (Connector 0.9.1 "?__gl_copy=1", see CopyLinkPlugin). Null for an address that is not http(s).
+     *
+     * @param string $url
+     * @return array{pagespeed: string, copy: string}|null
+     */
+    public function getPageLinks(string $url): ?array
+    {
+        $url = explode('#', $url, 2)[0];
+        if (preg_match('~^https?://[^/?#\s]+~i', $url) !== 1 || preg_match('/[\s\x00-\x1f]/', $url) === 1) {
+            return null;
+        }
+
+        return [
+            'pagespeed' => 'https://pagespeed.web.dev/analysis?url=' . rawurlencode($url),
+            'copy' => $url . (str_contains($url, '?') ? '&' : '?') . '__gl_copy=1',
+        ];
+    }
+
+    /**
+     * Notice when this browser sees original pages in the shop (0.9.1): it is in the holdout group of the running
+     * split test, or it has one of the off cookies. Only visible when the admin runs on the shop's host (the cookies
+     * are the shop's).
+     *
+     * @return string|null
+     */
+    public function getHoldoutNotice(): ?string
+    {
+        $request = $this->getRequest();
+        if (!method_exists($request, 'getCookie')) {
+            return null;
+        }
+        foreach ($this->config->getOffCookies() as $name) {
+            if ($request->getCookie($name, null) !== null) {
+                return (string)__(
+                    // phpcs:ignore Generic.Files.LineLength.TooLong -- one translatable phrase, kept whole for i18n
+                    'Your browser has the cookie "%1" (Original Page for Requests with Cookies), so the shop shows it the original pages. Use a private window to see the optimized copies.',
+                    $name
+                );
+            }
+        }
+        if ($this->config->isExperimentEnabled() && $request->getCookie('gl_exp', null) === 'h') {
+            return (string)__(
+                // phpcs:ignore Generic.Files.LineLength.TooLong -- one translatable phrase, kept whole for i18n
+                'Your browser is in the control group of the split test and sees the original pages. "Open copy" next to a page shows its optimized copy without changing the group; to leave the group, delete the cookie gl_exp of the shop.'
+            );
+        }
+
+        return null;
     }
 
     /**
