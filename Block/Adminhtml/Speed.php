@@ -1942,6 +1942,10 @@ class Speed extends Template
     /**
      * Copies withdrawn because they measured slower than the original, newest first.
      *
+     * A withdrawal is shown only while the page has no later measurement of its copy on this device and lab
+     * (0.8.1): once the new copy was measured, the old "68 → 52" no longer says anything about the page. Nothing
+     * is deleted; the stored withdrawals stay as they are.
+     *
      * @return array<int, array<string, mixed>>
      */
     public function getWithdrawn(): array
@@ -1955,8 +1959,52 @@ class Speed extends Template
             static fn (array $w): bool => ($w['device'] ?? null) === $device
                 && ($w['source'] ?? MeasurementParser::SOURCE_LOCAL) === $source
         );
+        $entries = $this->filter()->filter(array_values($entries), $this->getShopHosts())['rows'];
+        if ($entries === []) {
+            return [];
+        }
+        $times = array_map(static fn (array $w): string => self::withdrawnMeasuredAt($w), $entries);
+        $urls = array_map(static fn (array $w): string => (string)($w['url'] ?? ''), $entries);
+        $latest = $this->repository->latestCopyMeasuredAt($device, $source, $urls, min($times));
 
-        return $this->filter()->filter(array_values($entries), $this->getShopHosts())['rows'];
+        return self::withoutLaterCopies($entries, $latest);
+    }
+
+    /**
+     * Withdrawals whose page has no measurement of its copy after the withdrawn one.
+     *
+     * @param array<int, array<string, mixed>> $entries Withdrawals of one device and lab
+     * @param array<string, string> $latest URL => newest measured_at of its copy (UTC "Y-m-d H:i:s")
+     * @return array<int, array<string, mixed>> In the given order
+     */
+    public static function withoutLaterCopies(array $entries, array $latest): array
+    {
+        return array_values(array_filter(
+            $entries,
+            static function (array $w) use ($latest): bool {
+                $newest = $latest[(string)($w['url'] ?? '')] ?? null;
+
+                return $newest === null || $newest <= self::withdrawnMeasuredAt($w);
+            }
+        ));
+    }
+
+    /**
+     * Time the withdrawn copy was measured (UTC "Y-m-d H:i:s").
+     *
+     * The measurement's own time; the time of the withdrawal for an entry that has none.
+     *
+     * @param array<string, mixed> $withdrawal
+     * @return string
+     */
+    private static function withdrawnMeasuredAt(array $withdrawal): string
+    {
+        $at = $withdrawal['measured_at'] ?? null;
+        if (is_string($at) && preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $at)) {
+            return $at;
+        }
+
+        return gmdate('Y-m-d H:i:s', is_numeric($withdrawal['at'] ?? null) ? (int)$withdrawal['at'] : 0);
     }
 
     /**

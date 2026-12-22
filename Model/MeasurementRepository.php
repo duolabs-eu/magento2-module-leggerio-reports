@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace DuoLabs\LeggerioReports\Model;
 
+use DuoLabs\LeggerioConnector\Model\NonHtmlUrl;
 use Magento\Framework\App\ResourceConnection;
 use Magento\Framework\DB\Adapter\AdapterInterface;
 
@@ -95,6 +96,48 @@ class MeasurementRepository
     }
 
     /**
+     * Newest measurement of the optimized copy of each given page, after the given time.
+     *
+     * For the withdrawals of the report (0.8.1): a withdrawal is no longer news once the page's copy was measured
+     * again. Only stored rows count, and every stored row has a score: a failed measurement is never stored.
+     *
+     * @param string $device
+     * @param string $source
+     * @param array<int, string> $urls
+     * @param string $after UTC "Y-m-d H:i:s"; rows measured at this time or before are left out (one bound for
+     *     all pages, the oldest withdrawal: the caller compares each page with its own time)
+     * @return array<string, string> URL => newest measured_at (UTC "Y-m-d H:i:s"); pages without one are left out
+     */
+    public function latestCopyMeasuredAt(string $device, string $source, array $urls, string $after): array
+    {
+        $urls = array_values(array_unique(array_map('strval', $urls)));
+        if ($urls === []) {
+            return [];
+        }
+        $connection = $this->connection();
+        $latest = [];
+        foreach (array_chunk($urls, self::CHUNK) as $chunk) {
+            $select = $connection->select()
+                ->from($this->table(), ['url', 'latest' => 'MAX(measured_at)'])
+                ->where('device = ?', $device)
+                ->where('measured_at > ?', $after)
+                ->where('variant = ?', MeasurementParser::VARIANT_OPTIMIZED)
+                ->where('source = ?', $source)
+                ->where('url_hash IN (?)', array_map('sha1', $chunk))
+                // By hash first: MySQL groups a TEXT column by its first max_sort_length bytes only.
+                ->group(['url_hash', 'url']);
+            foreach ($connection->fetchPairs($select) as $url => $at) {
+                // The hash narrows the rows; the URL itself decides (a hash names one URL only by chance).
+                if (in_array((string)$url, $chunk, true) && is_string($at) && $at !== '') {
+                    $latest[(string)$url] = $at;
+                }
+            }
+        }
+
+        return $latest;
+    }
+
+    /**
      * Delete measurements older than the given time.
      *
      * @param int $before Unix seconds
@@ -106,6 +149,25 @@ class MeasurementRepository
             $this->table(),
             ['measured_at < ?' => gmdate('Y-m-d H:i:s', $before)]
         );
+    }
+
+    /**
+     * Delete the measurements of links that are files, not pages (NonHtmlUrl: a PDF from the sitemap measured by an
+     * older version, 22.12.2026). The distinct URLs are few (one per page), the check is the module's own.
+     *
+     * @return int Rows deleted
+     */
+    public function deleteNonHtml(): int
+    {
+        $connection = $this->connection();
+        $urls = $connection->fetchCol($connection->select()->distinct()->from($this->table(), ['url']));
+        $files = array_values(array_filter(array_map('strval', $urls), [NonHtmlUrl::class, 'is']));
+        $deleted = 0;
+        foreach (array_chunk($files, self::CHUNK) as $chunk) {
+            $deleted += (int)$connection->delete($this->table(), ['url IN (?)' => $chunk]);
+        }
+
+        return $deleted;
     }
 
     /**

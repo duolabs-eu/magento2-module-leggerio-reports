@@ -8,6 +8,7 @@ namespace DuoLabs\LeggerioReports\Model;
 
 use DuoLabs\LeggerioConnector\Api\ApiClientInterface;
 use DuoLabs\LeggerioConnector\Model\Clock;
+use DuoLabs\LeggerioConnector\Model\NonHtmlUrl;
 use DuoLabs\LeggerioConnector\Model\PageRepository;
 use Psr\Log\LoggerInterface;
 
@@ -24,6 +25,9 @@ class MeasurementSync
     public const RETENTION_DAYS = 180;
     /** note of GET /measurements while the client has not consented to lab measurements (service with consent). */
     public const NOTE_CONSENT_OFF = 'measure_consent_off';
+
+    /** @var string|null Newest measured time of the last import(), file links included (the cursor) */
+    private ?string $newestSeen = null;
 
     /**
      * Constructor.
@@ -108,7 +112,8 @@ class MeasurementSync
                     $this->logger->error('Leggerio Reports: slower-copy check failed: ' . $e->getMessage());
                 }
             }
-            $next = $this->newest($rows);
+            // Over every usable item, file links included: a page of only files still moves the cursor (review).
+            $next = $this->newestSeen;
             if (empty($data['more']) || $next === null || $next === $since) {
                 break;
             }
@@ -130,6 +135,7 @@ class MeasurementSync
         $rows = [];
         $pages = [];
         $dropped = 0;
+        $this->newestSeen = null;
         foreach ($items as $item) {
             $row = $this->parser->parse($item);
             if ($row === null) {
@@ -137,6 +143,14 @@ class MeasurementSync
                 continue;
             }
             $url = (string)$row['url'];
+            $at = $this->newest([$row]);
+            if ($at !== null && ($this->newestSeen === null || $at > $this->newestSeen)) {
+                $this->newestSeen = $at;
+            }
+            if (NonHtmlUrl::is($url)) {
+                // 22.12.2026: a file from the sitemap (a PDF) is not a page; its measurement is not shown.
+                continue;
+            }
             $pages[$url] ??= $this->page($url);
             $row['store_id'] = $pages[$url]['store_id'];
             $row['page_type'] ??= $pages[$url]['page_type'];
